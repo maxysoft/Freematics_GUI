@@ -1,6 +1,6 @@
 # Traccar: map Freematics custom PIDs with computed attributes
 
-Planned 2026-11-29. Not started. Run in a new session.
+Planned 2026-11-29. Step 2 (rehearsal) done 2026-11-30: expressions proven unchanged. Steps 1, 3-5 open.
 
 ## Decision
 
@@ -76,7 +76,7 @@ Size: small (one ~80-line script, one doc section). Main session builds it; one 
    - Links each to the device: `POST /api/permissions` `{deviceId, attributeId}`; an existing link is not an error.
    - Sets device attribute `processing.copyAttributes` via `PUT /api/devices/{id}`, merged into the existing attributes.
    - Idempotent: a second run changes nothing. The token never goes into the repo, a log line or the command echo.
-2. **Local rehearsal in Docker**, no contact with production.
+2. **Local rehearsal in Docker** (done 2026-11-30, see "Rehearsal results"), no contact with production.
    - `traccar/traccar:6.18.0` pinned by digest, container `traccar-rehearsal`. Mount a `traccar.xml` = image default + `processing.copyAttributes.enable`. Ports 8082/tcp and 5170/udp (Freematics default).
    - First user via `POST /api/users` (becomes admin), token via `POST /api/session/token`, device unique id `REHEARSAL1`.
    - Send UDP frames from `python:3.12-alpine` with `--network container:traccar-rehearsal`. Traccar doesn't verify data-frame checksums, so `*00` works:
@@ -107,3 +107,28 @@ Size: small (one ~80-line script, one doc section). Main session builds it; one 
 - Mapping `battery` to `power`.
 - Hiding the raw `io*` attributes (needs Traccar code).
 - Sync reply to data packets (needs Traccar code, see Decision).
+
+## Rehearsal results 2026-11-30
+
+Setup: `traccar/traccar:6.18.0@sha256:6fcefa27e42e9a1ecc1834776e82bfdb88e42a9ee71ab5dc29389ebfa6ea7ffc` (latest 6.x), stock `traccar.xml` (H2), compose project `fcm-traccar-rehearsal`, ports 8082, 5170/udp, 5055 on 127.0.0.1. Frames built like the firmware: login `ID#EV=1,TS=1,ID=ID*cs`, data `ID#0:ts,PIDhex:value,...*cs` (checksum = byte sum, hex). Not tested: `processing.copyAttributes` (needs a `traccar.xml` mount and restart).
+
+All seven expressions from "Target computed attributes" work **unchanged**, including `??` and `* 1` (computed attributes created via `POST /api/attributes/computed`, priority 0, linked with `POST /api/permissions`).
+
+| Check | Result |
+|---|---|
+| `??` on undefined variable in strict JEXL | pass: frame without OBD/battery gets no computed attributes, log has 0 `Attribute computation error` |
+| `fuelLevel` from `io303:"45"` | pass: Integer 45, not string; `intakeTemp` 30, `fuelPressure` 300, `timingAdvance` 12 likewise |
+| `ignition` | pass: `92:1` true, `92:0` false (Boolean), absent when no `92` |
+| `alarm` | pass: `93:1` lowBattery, `93:1,94:1` tow (tow wins), neither none |
+| `dtcs` | pass: `95:P0133;P0420` arrives as `P0133;P0420`, no alarm |
+| UDP login | pass: reply `1#EV=1,RX=1,TS=1*E2` |
+| `alarm` raises event | yes: event type `alarm`, attribute `alarm` = value |
+| Duplicate alarms | 3 consecutive frames with `lowBattery` = 1 event (first). `tow` after `lowBattery` = new event. Config key `event.ignoreDuplicateAlerts`, default `true` (key exists in `Keys.class`; behaviour observed) |
+| OsmAnd GET | pass: `io147`, `io148`, `io146`, `io303` stored as Double 1.0/45.0; `== 1` and `* 1` still work; `%3B` arrives as `;`; `alarm` tow and `dtcs` correct |
+| OsmAnd heartbeat without lat/lon (`battery`, `io147=1`, `deviceTemp`) | pass: position created with last location, `alarm` lowBattery, alarm event raised |
+
+Notes:
+- A heartbeat position copies the last stored location including its `fixTime`; the event time follows `deviceTime`.
+- After an alarm clears (frame without the flag) the next alarm raises a new event.
+- `ignition` flips raise `ignitionOff`/`ignitionOn` events, as expected.
+- Scratch compose and script: `.audit/2026-11-30/traccar/` (`docker-compose.yml`, `rehearse.py`).
