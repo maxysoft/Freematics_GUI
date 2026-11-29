@@ -1,6 +1,6 @@
 // Hardware config form: enable_obd, enable_mems, enable_httpd, gnss_mode (select),
 // storage (select), board_has_psram, motion_threshold, jumpstart_voltage,
-// cooling_down_temp, gnss_always_on, gnss_reset_timeout, max_obd_errors.
+// ignition_from_rpm, cooling_down_temp, gnss_always_on, gnss_reset_timeout, max_obd_errors.
 
 import type { DeviceConfig } from "../lib/tauri";
 import { createFormView, type FormView, type Validator } from "./form-shared";
@@ -71,6 +71,7 @@ export function createHardwareView(
       { name: "board_has_psram", label: "Board has PSRAM", type: "checkbox", readonly: true, help: "Read-only flag from device", desc: "Indicates the ESP32 module has extra PSRAM. A hardware fact — informational only." },
       { name: "motion_threshold", label: "Motion Threshold", type: "number", min: 0, step: 0.01, desc: "G-force change that counts as motion, used to decide sleep/wake. Higher values are less sensitive. Applied on restart." },
       { name: "jumpstart_voltage", label: "Jump-start Voltage (mV)", type: "number", min: 0, max: 30000, step: 100, help: "Millivolts — e.g. 14500 = 14.5 V", desc: "Battery voltage in millivolts above which the device assumes the engine just started / is charging (e.g. 14500 = 14.5 V). Applied on restart." },
+      { name: "ignition_from_rpm", label: "Ignition from engine RPM", type: "checkbox", desc: "When on, ignition = engine RPM > 0 whenever the ECU answers; the jump-start voltage rule is used only when there is no RPM reading. Recommended when the car charges below the jump-start voltage. Applied on restart." },
       { name: "cooling_down_temp", label: "Cool-down Temp (°C)", type: "number", min: 0, step: 1, desc: "Device temperature in whole °C at which it pauses to cool down and avoid overheating. Applied on restart." },
       { name: "gnss_always_on", label: "GNSS Always On", type: "checkbox", desc: "Keep the GPS powered during standby for faster position fixes, at higher power cost. Applied on restart." },
       { name: "gnss_reset_timeout", label: "GNSS Reset Timeout (s)", type: "number", min: 0, step: 1, desc: "Seconds without a GPS fix before the GPS module is reset to recover. 0 keeps the firmware default. Applied on restart." },

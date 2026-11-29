@@ -35,6 +35,7 @@ function sampleConfig(): DeviceConfig {
     wifi_ap_password: "",
     motion_threshold: 0.5,
     jumpstart_voltage: 11.5,
+    ignition_from_rpm: false,
     cooling_down_temp: 70,
     gnss_always_on: false,
     gnss_reset_timeout: 0,

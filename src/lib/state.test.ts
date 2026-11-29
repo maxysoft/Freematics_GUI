@@ -25,6 +25,7 @@ function cfg(): DeviceConfig {
     wifi_ap_password: "",
     motion_threshold: 0.4,
     jumpstart_voltage: 14500,
+    ignition_from_rpm: false,
     cooling_down_temp: 80,
     gnss_always_on: false,
     gnss_reset_timeout: 0,

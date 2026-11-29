@@ -155,7 +155,7 @@ The overlay sources live in [`firmware/overlay/`](firmware/overlay/); `build.sh`
 
 The stock telelogger fixes its behavior at compile time (`#define`s in `config.h`): protocol, storage, GNSS mode, and every feature toggle required editing the source and reflashing. The patched firmware removes that limitation: **all features are compiled in** (OBD, MEMS, BLE, HTTP server, WiFi, SD + SPIFFS, UDP + HTTPS) and the stored config **selects and tunes them at boot**. Changing any setting in the app is: Apply → **Restart device** (a button in the app — the firmware has a serial `REBOOT` command) → new behavior. Reflashing is only ever needed for firmware upgrades.
 
-Runtime-applied settings (everything the app shows): cellular APN + auth + SIM PIN, WiFi SSID/password, server host/port/protocol/path, GNSS mode + always-on + reset timeout, storage backend (SD/SPIFFS/none), OBD/MEMS/BLE/HTTP-server enables, WiFi soft-AP name/password, sync & ping-back intervals, motion threshold, jump-start voltage, cool-down temp, max OBD errors. The only read-only field is the PSRAM flag (a hardware fact).
+Runtime-applied settings (everything the app shows): cellular APN + auth + SIM PIN, WiFi SSID/password, server host/port/protocol/path, GNSS mode + always-on + reset timeout, storage backend (SD/SPIFFS/none), OBD/MEMS/BLE/HTTP-server enables, WiFi soft-AP name/password, sync & parked heartbeat intervals, motion threshold, jump-start voltage, ignition from engine RPM, cool-down temp, max OBD errors. The only read-only field is the PSRAM flag (a hardware fact).
 
 Under the hood, this required making the upstream firmware's compile-time choices runtime-selectable: the UDP/HTTPS client and SD/SPIFFS logger are instantiated through base-class pointers chosen at boot, feature `#if` blocks gained runtime guards (with careful handling of the standby/wake logic and BLE/HTTPD loop pacing), and `SERVER_*` macros became variables fed from the config store. The patched firmware also services the config serial link **while sleeping**, so a configurator connecting to a parked device wakes it instead of requiring a power-cycle. Live queries never call blocking modem commands — `NET_IP` reports the IP cached at connection time.
 
@@ -166,7 +166,7 @@ The single most important thing to understand: **the patched firmware shares one
 **App side (`src-tauri/src/protocol/client.rs`):**
 
 - **Drain before send** — clears any buffered chatter so a stale line can't be mistaken for the reply.
-- **Read past chatter** — for commands that must be acknowledged (`set`, `save`), the client reads lines until it finds a definitive `OK`/`ERR`, skipping anything else, up to an 8 s per-attempt deadline, and **retries** (3×) to ride over a busy telemetry/cellular cycle. An explicit `ERR` is final; only silence is retried.
+- **Read past chatter** — for commands that must be acknowledged (`set`, `save`), the client reads lines until it finds a definitive `OK`/`ERR`, skipping anything else, up to an 8 s per-attempt deadline, and **retries** (3×) to ride over a busy telemetry/cellular cycle. An explicit `ERR` is final; only silence is retried. A rejected `set` names the key and suggests flashing the bundled firmware (an older firmware does not know newer keys).
 - **Tolerant config dump** — `CFG_DUMP` is retried a few times (the CH340 auto-reset can reboot the ESP32 on port open) and only well-formed `key=value` lines are kept, so interleaved chatter is ignored.
 
 **Firmware side (`firmware/overlay/serial_handler.cpp` + `build.sh` `loop()` guards):**

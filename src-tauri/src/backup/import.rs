@@ -170,6 +170,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_backup_json_without_ignition_from_rpm_defaults_false() {
+        let mut v = serde_json::to_value(fixture_backup()).unwrap();
+        v["config"].as_object_mut().unwrap().remove("ignition_from_rpm");
+        let parsed = parse_backup_json(&v.to_string()).unwrap();
+        assert!(!parsed.config.ignition_from_rpm);
+    }
+
+    #[test]
     fn parse_backup_json_malformed() {
         let res = parse_backup_json("{ not valid json");
         assert!(res.is_err());

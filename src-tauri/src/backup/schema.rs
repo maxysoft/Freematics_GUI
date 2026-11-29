@@ -62,6 +62,7 @@ mod tests {
         cfg.wifi_ap_password = String::new();
         cfg.motion_threshold = 0.4;
         cfg.jumpstart_voltage = 14500;
+        cfg.ignition_from_rpm = false;
         cfg.cooling_down_temp = 80;
         cfg.gnss_always_on = false;
         cfg.gnss_reset_timeout = 0;
@@ -107,6 +108,7 @@ mod tests {
             "wifi_ap_password",
             "motion_threshold",
             "jumpstart_voltage",
+            "ignition_from_rpm",
             "cooling_down_temp",
             "gnss_always_on",
             "gnss_reset_timeout",

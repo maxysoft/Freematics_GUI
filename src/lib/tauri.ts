@@ -38,6 +38,7 @@ export interface DeviceConfig {
   wifi_ap_password: string;
   motion_threshold: number;
   jumpstart_voltage: number;
+  ignition_from_rpm: boolean;
   cooling_down_temp: number;
   gnss_always_on: boolean;
   gnss_reset_timeout: number;

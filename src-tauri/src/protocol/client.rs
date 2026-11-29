@@ -215,7 +215,11 @@ impl<P: SerialPortOps> SerialClient<P> {
     /// Send a command that must be acknowledged with `OK` (or rejected with
     /// `ERR`/`ERROR`), tolerating interleaved telemetry and retrying over busy
     /// windows. An explicit `ERR` is final (no retry); silence is retried.
-    fn command_expect_ok(&mut self, cmd: &str) -> io::Result<()> {
+    fn command_expect_ok(
+        &mut self,
+        cmd: &str,
+        rejected: impl Fn(&str) -> String,
+    ) -> io::Result<()> {
         let mut last: Option<io::Error> = None;
         for attempt in 1..=CMD_ATTEMPTS {
             self.port.set_timeout(READ_TIMEOUT)?;
@@ -239,10 +243,7 @@ impl<P: SerialPortOps> SerialClient<P> {
                 Some(resp) => {
                     // Device understood the command and rejected it — retrying
                     // the same command won't change the verdict.
-                    return Err(io::Error::other(format!(
-                        "device rejected command {:?} ({resp})",
-                        redact(cmd)
-                    )));
+                    return Err(io::Error::other(rejected(&resp)));
                 }
                 None => {
                     log::warn!(
@@ -264,7 +265,11 @@ impl<P: SerialPortOps> SerialClient<P> {
     pub fn set(&mut self, key: &str, val: &str) -> io::Result<()> {
         // Firmware's generic setter is `CFG=key=val` (only apn/ssid/wpwd have a
         // bare-key legacy form); prefix everything so all fields are accepted.
-        self.command_expect_ok(&format!("CFG={key}={val}"))
+        self.command_expect_ok(&format!("CFG={key}={val}"), |resp| {
+            format!(
+                "device rejected setting {key:?} ({resp}): the value is invalid for this firmware, or the firmware is older than this app. Flash the bundled firmware, then apply again"
+            )
+        })
     }
 
     /// Restart the device (`REBOOT`) so freshly saved config takes effect.
@@ -372,7 +377,9 @@ impl<P: SerialPortOps> SerialClient<P> {
     }
 
     pub fn save_config(&mut self) -> io::Result<()> {
-        self.command_expect_ok(CMD_CFG_SAVE)
+        self.command_expect_ok(CMD_CFG_SAVE, |resp| {
+            format!("device rejected command {CMD_CFG_SAVE:?} ({resp})")
+        })
     }
 
     pub fn get_live_data(&mut self) -> io::Result<LiveData> {
@@ -576,6 +583,16 @@ mod tests {
         let mut client = SerialClient::new(MockPort::new(vec![resp]));
         let err = client.set("apn", "x").unwrap_err();
         assert!(err.to_string().contains("rejected"), "got: {err}");
+    }
+
+    #[test]
+    fn set_rejection_names_key_and_suggests_flashing() {
+        let mut client = SerialClient::new(MockPort::new(vec![b"ERR\r".to_vec()]));
+        let err = client.set("ign_rpm", "secretvalue").unwrap_err().to_string();
+        assert!(err.contains("\"ign_rpm\""), "got: {err}");
+        assert!(err.contains("firmware is older than this app"), "got: {err}");
+        assert!(err.contains("Flash the bundled firmware"), "got: {err}");
+        assert!(!err.contains("secretvalue"), "value leaked: {err}");
     }
 
     #[test]

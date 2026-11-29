@@ -127,6 +127,7 @@ pub struct DeviceConfig {
     pub wifi_ap_password: String,
     pub motion_threshold: f32,
     pub jumpstart_voltage: i32,
+    pub ignition_from_rpm: bool,
     pub cooling_down_temp: i32,
     pub gnss_always_on: bool,
     pub gnss_reset_timeout: i32,
@@ -164,12 +165,13 @@ impl Default for DeviceConfig {
             wifi_ap_password: String::new(),
             motion_threshold: 0.4,
             jumpstart_voltage: 14500,
+            ignition_from_rpm: false,
             cooling_down_temp: 80,
             gnss_always_on: false,
             gnss_reset_timeout: 0,
             max_obd_errors: 5,
             server_sync_interval: 30,
-            ping_back_interval: 0,
+            ping_back_interval: 300,
             board_has_psram: false,
         }
     }
@@ -231,6 +233,7 @@ impl DeviceConfig {
                 "ap_pwd" | "wifi_ap_password" => cfg.wifi_ap_password = val.to_string(),
                 "motion_thr" | "motion_threshold" => cfg.motion_threshold = parse_f32(val),
                 "jumpstart_v" | "jumpstart_voltage" => cfg.jumpstart_voltage = parse_i32(val),
+                "ign_rpm" | "ignition_from_rpm" => cfg.ignition_from_rpm = parse_bool(val),
                 "cooling_t" | "cooling_temp" | "cooling_down_temp" => {
                     cfg.cooling_down_temp = parse_i32(val)
                 }
@@ -275,6 +278,7 @@ impl DeviceConfig {
             ("ap_pwd".to_string(), self.wifi_ap_password.clone()),
             ("motion_thr".to_string(), self.motion_threshold.to_string()),
             ("jumpstart_v".to_string(), self.jumpstart_voltage.to_string()),
+            ("ign_rpm".to_string(), bool_str(self.ignition_from_rpm)),
             ("cooling_t".to_string(), self.cooling_down_temp.to_string()),
             ("gnss_always".to_string(), bool_str(self.gnss_always_on)),
             ("gnss_reset_t".to_string(), self.gnss_reset_timeout.to_string()),
@@ -328,6 +332,7 @@ mod tests {
             "ap_pwd=".to_string(),
             "motion_thr=0.4".to_string(),
             "jumpstart_v=14500".to_string(),
+            "ign_rpm=1".to_string(),
             "cooling_temp=80".to_string(),
             "gnss_always_on=0".to_string(),
             "gnss_reset_to=0".to_string(),
@@ -354,6 +359,7 @@ mod tests {
         assert_eq!(cfg.wifi_ap_ssid, "Freematics");
         assert!((cfg.motion_threshold - 0.4).abs() < 1e-6);
         assert_eq!(cfg.jumpstart_voltage, 14500);
+        assert!(cfg.ignition_from_rpm);
         assert_eq!(cfg.cooling_down_temp, 80);
         assert_eq!(cfg.max_obd_errors, 5);
         assert_eq!(cfg.server_sync_interval, 30);
@@ -363,7 +369,7 @@ mod tests {
     fn to_set_commands_covers_all_fields() {
         let cfg = DeviceConfig::default();
         let cmds = cfg.to_set_commands();
-        assert_eq!(cmds.len(), 28);
+        assert_eq!(cmds.len(), 29);
         let keys: Vec<&str> = cmds.iter().map(|(k, _)| k.as_str()).collect();
         for expected in [
             "apn",
@@ -387,6 +393,7 @@ mod tests {
             "ap_pwd",
             "motion_thr",
             "jumpstart_v",
+            "ign_rpm",
             "cooling_t",
             "gnss_always",
             "gnss_reset_t",
@@ -420,6 +427,8 @@ mod tests {
         assert_eq!(cfg.cooling_down_temp, 80);
         assert_eq!(cfg.max_obd_errors, 5);
         assert_eq!(cfg.server_sync_interval, 30);
+        assert_eq!(cfg.ping_back_interval, 300);
+        assert!(!cfg.ignition_from_rpm);
     }
 
     #[test]
@@ -429,7 +438,9 @@ mod tests {
         cfg.wifi_ssid = "home".to_string();
         cfg.server_port = 8081;
         cfg.enable_wifi = true;
+        cfg.ignition_from_rpm = true;
         let cmds = cfg.to_set_commands();
+        assert!(cmds.contains(&("ign_rpm".to_string(), "1".to_string())));
         let lines: Vec<String> = cmds
             .iter()
             .map(|(k, v)| format!("{k}={v}"))
@@ -439,5 +450,6 @@ mod tests {
         assert_eq!(parsed.wifi_ssid, "home");
         assert_eq!(parsed.server_port, 8081);
         assert!(parsed.enable_wifi);
+        assert!(parsed.ignition_from_rpm);
     }
 }

@@ -59,7 +59,7 @@ export function createServerView(
       },
       { name: "server_path", label: "Server Path", type: "text", placeholder: "/api/telemetry", desc: "URL path for the HTTPS modes (e.g. /push). Ignored for UDP. Applied on restart." },
       { name: "server_sync_interval", label: "Sync Interval (s)", type: "number", min: 0, step: 1, desc: "Seconds between data uploads to the server. Lower means more frequent updates and more data usage." },
-      { name: "ping_back_interval", label: "Ping-back Interval (s)", type: "number", min: 0, step: 1, desc: "Seconds between keep-alive pings while idle, to hold the connection open. 0 disables ping-backs." },
+      { name: "ping_back_interval", label: "Parked heartbeat interval (s)", type: "number", min: 0, step: 1, desc: "While parked, the device wakes the modem every N seconds and sends its last known location, battery voltage, ignition, device temperature and signal strength. 0 disables. Default 300. Shorter intervals drain the car battery more." },
     ],
   });
 }

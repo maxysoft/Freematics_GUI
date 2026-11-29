@@ -61,7 +61,7 @@ Where the device sends its telemetry:
 - **Protocol** — `udp`, `https_get`, or `https_post`.
 - **Server path** — HTTP path for HTTPS protocols (e.g. `/api/positions`).
 - **Sync interval** — how often (seconds) the device uploads data.
-- **Ping-back interval** — how often (seconds) the device sends a keepalive.
+- **Parked heartbeat interval** — while parked, the device wakes the modem every N seconds and sends its last known location, battery voltage, ignition, device temperature and signal strength. `0` disables it. Default `300`. Shorter intervals drain the car battery more.
 
 ### Hardware
 
@@ -74,6 +74,7 @@ Device behaviour and sensor toggles:
 - **Enable Wi-Fi / BLE / HTTPD** — toggle individual subsystems.
 - **Motion threshold** — accelerometer threshold for motion detection.
 - **Jump-start voltage** — voltage below which the device enters low-power mode.
+- **Ignition from engine RPM** — when on, ignition = engine RPM > 0 whenever the ECU answers. The jump-start voltage rule is used only when there is no RPM reading. Recommended when the car charges below the jump-start voltage. Applied on restart.
 - **Cooling-down temp** — engine temperature threshold for cooldown logic.
 - **GNSS always-on / reset timeout / max OBD errors / board has PSRAM** — advanced flags.
 
