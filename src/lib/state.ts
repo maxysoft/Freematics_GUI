@@ -87,6 +87,7 @@ export class AppState {
     this.config = config;
     this.view = "dashboard";
     this.tab = "live";
+    this.firmwareVersion = undefined;
     this.emit();
   }
 
@@ -96,6 +97,7 @@ export class AppState {
     this.config = null;
     this.liveData = null;
     this.view = "connect";
+    this.firmwareVersion = undefined;
     this.emit();
   }
 
@@ -122,6 +124,9 @@ export class AppState {
    * on each tick.
    */
   deviceRestarting = false;
+
+  /** Per-connection FW_VER cache: undefined = not fetched, null = firmware too old. */
+  firmwareVersion: string | null | undefined = undefined;
 
   setLiveData(data: LiveData): void {
     this.liveData = data;
@@ -159,6 +164,7 @@ export class AppState {
   closeFlashWizard(): void {
     this.flashWizardOpen = false;
     this.backupPath = null;
+    this.firmwareVersion = undefined;
     this.emit();
   }
 

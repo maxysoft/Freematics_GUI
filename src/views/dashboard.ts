@@ -3,8 +3,10 @@
 // BATT/RSSI/SAT/SPD. Other tabs render their respective form views.
 
 import "../components/gauge";
-import { getLiveData, type DeviceConfig, type LiveData } from "../lib/tauri";
-import { createNetworkView, type FormView } from "./network";
+import { appState } from "../lib/state";
+import { getLiveData, getFirmwareVersion, type DeviceConfig, type LiveData } from "../lib/tauri";
+import { createNetworkView } from "./network";
+import type { FormView } from "./form-shared";
 import { createServerView } from "./server";
 import { createHardwareView } from "./hardware";
 import { createBackupView } from "./backup";
@@ -44,6 +46,7 @@ export function createDashboardView(opts: DashboardViewOptions): DashboardView {
   let active: DashboardTab = "live";
   let config: DeviceConfig = { ...opts.config };
   let live: LiveData | null = null;
+  let firmware = appState.firmwareVersion;
   let timer: number | null = null;
   let livePolling = false;
   // Separate from live polling: a slow heartbeat on config tabs so the device's
@@ -159,6 +162,7 @@ export function createDashboardView(opts: DashboardViewOptions): DashboardView {
           <dt>Lat / Lng</dt><dd>${l ? `${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}` : "—"}</dd>
           <dt>Altitude</dt><dd>${l ? `${l.alt.toFixed(1)} m` : "—"}</dd>
           <dt>Course</dt><dd>${l ? `${l.crs.toFixed(0)}°` : "—"}</dd>
+          <dt>Firmware</dt><dd>${escapeText(formatFirmware(firmware))}</dd>
           <dt>Uptime</dt><dd>${l ? formatUptime(l.uptime_ms) : "—"}</dd>
           <dt>Operator</dt><dd>${escapeText(orDash(l?.net_op))}</dd>
           <dt>IP</dt><dd>${escapeText(orDash(l?.net_ip))}</dd>
@@ -233,13 +237,27 @@ export function createDashboardView(opts: DashboardViewOptions): DashboardView {
     } catch {
       live = null;
     }
-    if (active === "live") {
-      const panel = el.querySelector(".tab-panel") as HTMLElement | null;
-      if (panel) {
-        panel.innerHTML = "";
-        panel.appendChild(renderLive());
-      }
+    refreshLivePanel();
+  }
+
+  function refreshLivePanel(): void {
+    if (active !== "live") return;
+    const panel = el.querySelector(".tab-panel") as HTMLElement | null;
+    if (panel) {
+      panel.innerHTML = "";
+      panel.appendChild(renderLive());
     }
+  }
+
+  async function loadFirmware(): Promise<void> {
+    if (firmware !== undefined) return;
+    try {
+      firmware = await getFirmwareVersion(opts.portPath);
+    } catch {
+      return;
+    }
+    appState.firmwareVersion = firmware;
+    refreshLivePanel();
   }
 
   function refreshConfig(cfg: DeviceConfig): void {
@@ -256,6 +274,7 @@ export function createDashboardView(opts: DashboardViewOptions): DashboardView {
 
   render();
   startKeepAlive();
+  if (!(opts.pollingPaused && opts.pollingPaused())) void loadFirmware();
   return { el, unmount, refreshConfig, pausePolling, resumePolling };
 }
 
@@ -265,6 +284,14 @@ function formatUptime(ms: number): string {
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
   return `${h}h ${m}m ${sec}s`;
+}
+
+export const MIN_FW_WITH_VERSION = "1.5.0-beta";
+
+// undefined = not queried yet; null = firmware too old to answer FW_VER.
+export function formatFirmware(v: string | null | undefined): string {
+  if (v === undefined) return "—";
+  return v ?? `older than ${MIN_FW_WITH_VERSION}`;
 }
 
 // Empty / whitespace (e.g. firmware "N/A" mapped to "") renders as an em dash.

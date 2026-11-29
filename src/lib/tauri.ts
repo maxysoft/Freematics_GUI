@@ -156,6 +156,11 @@ export function getLiveData(portPath: string): Promise<LiveData> {
   return invoke<LiveData>("get_live_data", { portPath });
 }
 
+/** Firmware version reported by the device; null when the firmware predates FW_VER. */
+export function getFirmwareVersion(portPath: string): Promise<string | null> {
+  return invoke<string | null>("get_firmware_version", { portPath });
+}
+
 /** Restart the device so freshly saved config takes effect (applied at boot). */
 export function rebootDevice(portPath: string): Promise<void> {
   return invoke<void>("reboot_device", { portPath });

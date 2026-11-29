@@ -1,4 +1,6 @@
-use crate::protocol::commands::{parse_response, CMD_CFG_DUMP, CMD_CFG_SAVE, RESPONSE_OK};
+use crate::protocol::commands::{
+    parse_fw_version, parse_response, FwReply, CMD_CFG_DUMP, CMD_CFG_SAVE, CMD_FW_VER, RESPONSE_OK,
+};
 use crate::protocol::types::DeviceConfig;
 use crate::usb::serial_port::SerialPortOps;
 use serde::{Deserialize, Serialize};
@@ -388,6 +390,22 @@ impl<P: SerialPortOps> SerialClient<P> {
         })
     }
 
+    pub fn get_firmware_version(&mut self) -> io::Result<Option<String>> {
+        let deadline = Instant::now() + CMD_DEADLINE;
+        let mut line = self.send_quiet(CMD_FW_VER)?;
+        loop {
+            match parse_fw_version(&line) {
+                FwReply::Version(v) => return Ok(Some(v)),
+                FwReply::Unsupported => return Ok(None),
+                FwReply::Noise => {}
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "no firmware version reply"));
+            }
+            line = self.read_line()?;
+        }
+    }
+
     pub fn get_live_data(&mut self) -> io::Result<LiveData> {
         // Best-effort: the telelogger firmware shares this serial line and prints
         // its own async status (e.g. "[CELL] Activating..."), and a field may
@@ -703,6 +721,27 @@ mod tests {
     fn save_config_returns_ok() {
         let mut client = SerialClient::new(MockPort::new(vec![b"OK\r".to_vec()]));
         assert!(client.save_config().is_ok());
+    }
+
+    #[test]
+    fn get_firmware_version_reads_line_and_maps_error_to_none() {
+        let mut ok = SerialClient::new(MockPort::new(vec![b"1.5.0-beta\r".to_vec()]));
+        assert_eq!(ok.get_firmware_version().unwrap(), Some("1.5.0-beta".to_string()));
+        let mut old = SerialClient::new(MockPort::new(vec![b"ERROR\r".to_vec()]));
+        assert_eq!(old.get_firmware_version().unwrap(), None);
+    }
+
+    #[test]
+    fn get_firmware_version_skips_async_status_lines() {
+        let reply = b"[CELL] Activating...\rIP:10.0.0.5\rFW_VER:1.5.0-beta\r1.5.0-beta\r".to_vec();
+        let mut client = SerialClient::new(MockPort::new(vec![reply]));
+        assert_eq!(client.get_firmware_version().unwrap(), Some("1.5.0-beta".to_string()));
+    }
+
+    #[test]
+    fn get_firmware_version_noise_only_is_an_error() {
+        let mut client = SerialClient::new(MockPort::new(vec![b"[CELL] Activating...\r".to_vec()]));
+        assert!(client.get_firmware_version().is_err());
     }
 
     #[test]

@@ -94,6 +94,14 @@ pub async fn get_live_data(port_path: String) -> Result<LiveData, String> {
     .await
 }
 
+#[tauri::command]
+pub async fn get_firmware_version(port_path: String) -> Result<Option<String>, String> {
+    with_serial(port_path, |client| {
+        client.get_firmware_version().map_err(|e| e.to_string())
+    })
+    .await
+}
+
 /// Restart the device so freshly saved config takes effect (the firmware
 /// applies the stored config once at boot).
 #[tauri::command]

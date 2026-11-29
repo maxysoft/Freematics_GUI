@@ -28,7 +28,7 @@ export interface FieldSpec {
   options?: Array<[string, string]>;
 }
 
-export type Validator = (value: string | boolean, cfg: Partial<DeviceConfig>) => string | null;
+export type Validator = (value: string | number | boolean, cfg: Partial<DeviceConfig>) => string | null;
 
 export interface FormViewOptions {
   portPath: string;
@@ -93,7 +93,7 @@ export function createFormView(opts: FormViewOptions): FormView {
     el.querySelectorAll<FmField>("fm-field").forEach((f) => {
       f.addEventListener("change", (e: Event) => {
         const detail = (e as CustomEvent).detail as { name: string; value: string | boolean };
-        (working as Record<string, unknown>)[detail.name] = coerceValue(detail.name, detail.value);
+        Object.assign(working, { [detail.name]: coerceValue(detail.name, detail.value) });
       });
     });
 

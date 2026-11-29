@@ -38,8 +38,8 @@ function renderHeader(): HTMLElement {
   return header;
 }
 
-function render(): void {
-  if (!root) return;
+function render(): DashboardView | null {
+  if (!root) return null;
   root.innerHTML = "";
   root.appendChild(renderHeader());
   const main = document.createElement("main");
@@ -76,7 +76,7 @@ function render(): void {
 
   const footer = document.createElement("footer");
   footer.className = "app-footer";
-  footer.innerHTML = `<span>🤖 Made using AI</span>`;
+  footer.innerHTML = `<span>🤖 Made using AI</span> <span class="app-version">v${__APP_VERSION__}</span>`;
   root.appendChild(footer);
 
   if (appState.isFlashWizardOpen && appState.currentPort) {
@@ -105,6 +105,7 @@ function render(): void {
     });
     root.appendChild(flashWizardView.el);
   }
+  return dashboardView;
 }
 
 async function refreshConfigAfterRestore(): Promise<void> {
@@ -145,10 +146,8 @@ appState.onChange(() => {
     flashWizardView.unmount();
     flashWizardView = null;
   }
-  render();
-  if (!appState.isFlashWizardOpen && dashboardView) {
-    dashboardView.resumePolling();
-  }
+  const dashboard = render();
+  if (!appState.isFlashWizardOpen) dashboard?.resumePolling();
 });
 
 render();

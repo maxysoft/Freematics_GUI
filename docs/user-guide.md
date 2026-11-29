@@ -38,6 +38,8 @@ The app automatically scans for the Freematics ONE+ USB adapter (CH341 chip, ven
 
 If no device appears, see [Troubleshooting](#troubleshooting).
 
+The app version is shown in the footer of every screen. After connecting, the **Firmware** row on the Live Data tab shows the device firmware version, or "older than 1.5.0-beta" if the firmware is too old to report it.
+
 ## Configuring the device
 
 Once connected, the configuration tabs become available. Each tab maps to a group of device parameters. Edit the fields and click **Save** to write them to the device (the app sends `CFG=` commands and then `CFG_SAVE` to persist to NVS).
@@ -245,5 +247,5 @@ Open an issue on the [GitHub repository](../../issues) with:
 - Your operating system and version.
 - Whether you are running on a physical machine or a VM (and which VM software).
 - The output of `ls /dev/dri/` and `glxinfo | grep renderer`.
-- The device model and firmware version (from the Flash tab).
+- The device model and firmware version (footer and Live Data tab).
 - The exact error message or screenshot.
