@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.3.0-beta] - 2026-11-30
+App 1.3.0-beta bundles firmware 1.5.0-beta.
+### Added
+- The app version is shown in the footer of every view.
+- The Live Data tab shows the firmware version reported by the device (`FW_VER` serial command). Firmware older than 1.5.0-beta shows "older than 1.5.0-beta".
+- Firmware: `FW_VER` serial command and a `FW:<version>` boot log line. The version comes from `firmware/dist/manifest.json` at build time.
+- Firmware: with `https_get`, working frames now carry their PIDs as query parameters, so tow (`io148`), fault codes (`io149`) and the awake low-battery flag (`io147`) reach Traccar in that mode too. PIDs that Traccar names over UDP use the same names and scaling (`battery`, `rpm`, `obdSpeed`, `engineLoad`, `coolantTemp`, `throttle`, `rssi`, `deviceTemp`, `acceleration`, `sat`, `hdop`); others are sent as `io<decimal PID>`. Alarm and fault-code parameters go first; if the URL is full, lower-priority parameters are dropped and the device logs `[HTTP] params dropped`.
+- CI: `checks.yml` runs the version check and an osv-scanner lockfile scan on push, pull request and weekly.
+### Changed
+- Firmware: fault codes are read with one request and a new parser. It handles multi-frame replies, codes split across frames and several ECUs answering (for example an automatic gearbox), and removes duplicates. Replies it cannot attribute safely (two ECUs both sending multi-frame replies, non-CAN replies) give fewer or no codes instead of wrong ones. A read now blocks at most about 10 s (plus 10 s while the adapter searches for the protocol) instead of up to 60 s. Decoding stays CAN only, which covers Peugeot and other EU cars from 2016.
+- Firmware: the periodic re-login when Traccar sends no sync reply now logs `[NET] Keepalive` instead of `[NET] Poor connection`, and counts a network timeout only when the re-login fails.
+- Firmware: devices updated from older firmware that stored `pingback_int=0` get the 300 s parked heartbeat once. A 0 set later in the app stays.
+- CI: all GitHub Actions are pinned by commit SHA, base images by digest, and Rust (1.100.1), Node (22.23.5) and the Tauri CLI (2.11.5) by exact version. Workflows default to read-only tokens; only the release and firmware-commit jobs can write.
+- Dependencies with security fixes: tokio 1.54.1, url 2.5.9, rustix 1.1.6, cookie 0.18.3; dev tooling vite 6.4.6, postcss 8.5.34, nanoid 3.3.20, source-map-js 1.3.0. Advisories without a compatible fix (vitest 3 dev tooling, tauri-pinned glib/quick-xml, unmaintained notices) are listed with reasons in `osv-scanner.toml` until 2027-03-01.
+- CI: the firmware is built from the pinned upstream commit, not upstream `master`. The firmware workflow commits rebuilt binaries only on the `release` branch.
+### Fixed
+- The release workflow can create the GitHub Release again (its job had no checkout and failed reading `package.json`).
+- Four TypeScript type errors (`npx tsc --noEmit` is clean).
+
 ## [1.2.0-beta] - 2026-11-29
 
 App 1.2.0-beta bundles firmware 1.4.0-beta.
