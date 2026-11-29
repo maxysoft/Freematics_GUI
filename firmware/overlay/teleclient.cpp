@@ -220,6 +220,32 @@ void CBufferManager::printStats()
   }
 }
 
+bool FcmCellUDP::open(const char* host, uint16_t port)
+{
+  if (!host || m_type == CELL_SIM7070) return CellUDP::open(host, port);
+  udpPort = port;
+  IPAddress literal;
+  if (literal.fromString(host)) {
+    udpIP = host;
+    return CellUDP::open(0, 0);
+  }
+  // The modem answers only when its own lookup ends (~52 s to fail on SIM7600E-H).
+  snprintf(m_buffer, RECV_BUF_SIZE, "AT+CDNSGIP=\"%s\"\r", host);
+  sendCommand(m_buffer, 65000);
+  char *ip = strstr(m_buffer, host);
+  if (ip) ip = strstr(ip, ",\"");
+  char *q = ip ? strchr(ip + 2, '"') : 0;
+  if (q) {
+    *q = 0;
+    udpIP = ip + 2;
+  } else {
+    // keeps the last resolved address, if any
+    Serial.print("[CELL] DNS failed:");
+    Serial.println(m_buffer);
+  }
+  return CellUDP::open(0, 0);
+}
+
 bool TeleClientUDP::verifyChecksum(char* data)
 {
   uint8_t sum = 0;

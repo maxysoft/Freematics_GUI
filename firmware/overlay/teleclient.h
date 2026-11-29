@@ -100,6 +100,14 @@ public:
     bool login = false;
 };
 
+// Upstream CellUDP::open waits only 10 s for AT+CDNSGIP; a slower carrier DNS
+// leaves the modem busy, so every later AT command (CIPOPEN, AT, CPOF) times out.
+class FcmCellUDP : public CellUDP
+{
+public:
+    bool open(const char* host, uint16_t port);
+};
+
 class TeleClientUDP : public TeleClient
 {
 public:
@@ -115,7 +123,7 @@ public:
     ClientWIFI* wifiClient() override { return &wifi; }
     WifiUDP wifi;
 #endif
-    CellUDP cell;
+    FcmCellUDP cell;
 };
 
 class TeleClientHTTP : public TeleClient
