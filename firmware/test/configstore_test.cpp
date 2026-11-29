@@ -58,6 +58,8 @@ int main() {
     CHECK(c.max_obd_err == 5, "default max_obd_err");
     CHECK(c.srv_sync_int == 30, "default srv_sync_int");
     CHECK(c.psram == false, "default psram");
+    CHECK(c.ign_rpm == false, "default ign_rpm");
+    CHECK(c.pingback_int == 300, "default pingback_int");
 
     // 2. save() then load() round-trips.
     c.apn = "internet";
@@ -70,6 +72,7 @@ int main() {
     c.jumpstart_v = 12000;
     c.gnss_always = true;
     c.psram = true;
+    c.ign_rpm = true;
     c.save();
 
     Config c2;
@@ -84,8 +87,9 @@ int main() {
     CHECK(c2.jumpstart_v == 12000, "roundtrip jumpstart_v");
     CHECK(c2.gnss_always == true, "roundtrip gnss_always");
     CHECK(c2.psram == true, "roundtrip psram");
+    CHECK(c2.ign_rpm == true, "roundtrip ign_rpm");
 
-    // 3. dump() produces all 28 keys.
+    // 3. dump() produces all 29 keys.
     String dump = c2.dump();
     std::string ds(dump.c_str());
     auto lines = split(ds, '\n');
@@ -93,7 +97,7 @@ int main() {
     static const char* expected_keys[] = {
         "apn","ssid","wpwd","srv_host","srv_port","srv_proto","srv_path",
         "gnss","storage","obd","mems","wifi","ble","httpd","sim_pin",
-        "apn_user","apn_pass","ap_ssid","ap_pwd","motion_thr","jumpstart_v",
+        "apn_user","apn_pass","ap_ssid","ap_pwd","motion_thr","jumpstart_v","ign_rpm",
         "cooling_t","gnss_always","gnss_reset_t","max_obd_err","srv_sync_int",
         "pingback_int","psram"
     };
@@ -106,12 +110,13 @@ int main() {
             if (k == ek) { keycount++; break; }
         }
     }
-    CHECK(keycount == 28, "dump has all 28 keys");
+    CHECK(keycount == 29, "dump has all 29 keys");
 
     // 4. dump() values match.
     CHECK(ds.find("apn=internet") != std::string::npos, "dump apn value");
     CHECK(ds.find("srv_port=9999") != std::string::npos, "dump srv_port value");
     CHECK(ds.find("psram=1") != std::string::npos, "dump psram value");
+    CHECK(ds.find("ign_rpm=1") != std::string::npos, "dump ign_rpm value");
 
     // 5. set() / get() round-trip.
     CHECK(c2.set("apn", "newapn"), "set apn returns true");
@@ -119,6 +124,8 @@ int main() {
     CHECK(!c2.set("nonexistent_key", "x"), "set unknown returns false");
     CHECK(c2.set("obd", "1"), "set obd");
     CHECK(c2.get("obd") == "1", "get obd after set");
+    CHECK(c2.set("ign_rpm", "0"), "set ign_rpm");
+    CHECK(c2.get("ign_rpm") == "0", "get ign_rpm after set");
 
     // 6. Validation: out-of-range numerics and unknown enum tokens are
     // rejected (previously they got an OK and silently wrapped/fell back).

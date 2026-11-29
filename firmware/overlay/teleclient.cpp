@@ -591,7 +591,9 @@ bool TeleClientHTTP::transmit(const char* packetBuffer, unsigned int packetSize)
   // only knew the cellular transport: the sketch powers the cell modem OFF
   // once WiFi connects, so GET must use WiFi when it is up, like POST does.
   if (fcmSrvMethodGet) {
-    if (gd && gd->ts) {
+    if (packetSize && packetBuffer[0] == '&') {
+      len = snprintf(path, sizeof(path), "%s/push?id=%s%.*s", fcmSrvPath, devid, (int)packetSize, packetBuffer);
+    } else if (gd && gd->ts) {
       len = snprintf(path, sizeof(path), "%s/push?id=%s&timestamp=%s&lat=%f&lon=%f&altitude=%d&speed=%f&heading=%d",
         fcmSrvPath, devid, isoTime,
         gd->lat, gd->lng, (int)gd->alt, gd->speed, (int)gd->heading);

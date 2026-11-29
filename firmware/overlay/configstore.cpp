@@ -153,12 +153,13 @@ void Config::defaults() {
     ap_pwd = "";
     motion_thr = 0.4f;
     jumpstart_v = 14500;
+    ign_rpm = false;
     cooling_t = 80;
     gnss_always = false;
     gnss_reset_t = 0;
     max_obd_err = 5;
     srv_sync_int = 30;
-    pingback_int = 0;
+    pingback_int = 300;
     psram = false;
 }
 
@@ -186,6 +187,7 @@ void Config::load() {
     ap_pwd = getStr("ap_pwd", ap_pwd);
     motion_thr = getFloat("motion_thr", motion_thr);
     jumpstart_v = getI16("jumpstart_v", jumpstart_v);
+    ign_rpm = getBool("ign_rpm", ign_rpm);
     cooling_t = getI16("cooling_t", cooling_t);
     gnss_always = getBool("gnss_always", gnss_always);
     gnss_reset_t = getI16("gnss_reset_t", gnss_reset_t);
@@ -218,6 +220,7 @@ void Config::save() {
     setStr("ap_pwd", ap_pwd);
     setFloat("motion_thr", motion_thr);
     setI16("jumpstart_v", jumpstart_v);
+    setBool("ign_rpm", ign_rpm);
     setI16("cooling_t", cooling_t);
     setBool("gnss_always", gnss_always);
     setI16("gnss_reset_t", gnss_reset_t);
@@ -260,6 +263,7 @@ String Config::dump() const {
     s += "ap_pwd="; s += ap_pwd; s += "\n";
     s += "motion_thr="; s += String(motion_thr, 4); s += "\n";
     s += "jumpstart_v="; s += String(jumpstart_v); s += "\n";
+    s += "ign_rpm="; s += (ign_rpm ? "1" : "0"); s += "\n";
     s += "cooling_t="; s += String(cooling_t); s += "\n";
     s += "gnss_always="; s += (gnss_always ? "1" : "0"); s += "\n";
     s += "gnss_reset_t="; s += String(gnss_reset_t); s += "\n";
@@ -323,6 +327,7 @@ bool Config::set(const String& key, const String& val) {
     else if (key == "ap_pwd") ap_pwd = val;
     else if (key == "motion_thr") motion_thr = val.toFloat();
     else if (key == "jumpstart_v") { if (!parseI16(val, jumpstart_v)) return false; }
+    else if (key == "ign_rpm") ign_rpm = parseBool(val);
     else if (key == "cooling_t") { if (!parseI16(val, cooling_t)) return false; }
     else if (key == "gnss_always") gnss_always = parseBool(val);
     else if (key == "gnss_reset_t") { if (!parseI16(val, gnss_reset_t)) return false; }
@@ -356,6 +361,7 @@ String Config::get(const String& key) const {
     if (key == "ap_pwd") return ap_pwd;
     if (key == "motion_thr") return String(motion_thr, 4);
     if (key == "jumpstart_v") return String(jumpstart_v);
+    if (key == "ign_rpm") return ign_rpm ? "1" : "0";
     if (key == "cooling_t") return String(cooling_t);
     if (key == "gnss_always") return gnss_always ? "1" : "0";
     if (key == "gnss_reset_t") return String(gnss_reset_t);

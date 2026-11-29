@@ -5,7 +5,7 @@ These run under PlatformIO's `native` platform — no ESP32 hardware required.
 ## What they test
 
 - `configstore_test.cpp` — `Config::load()` returns defaults on empty NVS,
-  `save()` → `load()` round-trips all 28 fields, `dump()` produces all 28
+  `save()` → `load()` round-trips all 29 fields, `dump()` produces all 29
   `key=value` lines, `set()`/`get()` round-trip.
 - `serial_handler_test.cpp` — `processSerial()` dispatch: `CFG_DUMP`, `CFG_SAVE`,
   `CFG_LOAD`, `CFG=key=val`, `APN?`/`APN=`, `SSID?`/`SSID=`, `WPWD?`/`WPWD=`,

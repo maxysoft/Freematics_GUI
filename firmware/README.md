@@ -4,7 +4,7 @@
 
 This directory builds a **patched** version of the Freematics `firmware_v5/telelogger`
 firmware that adds a serial command handler (`processSerial`) mirroring the existing
-`processBLE()`, extends NVS storage to **all 28 config parameters**, adds the
+`processBLE()`, extends NVS storage to **all 29 config parameters**, adds the
 `CFG_DUMP` / `CFG_LOAD` / `CFG_SAVE` / `CFG=key=val` / `REBOOT` commands, and makes
 **every parameter take effect at runtime** — all features are compiled in and
 selected/tuned from the stored config at boot (see
@@ -28,7 +28,7 @@ the vendored files against the new upstream.
 
 1. `firmware/Dockerfile` — base `python:3.11-slim`, installs PlatformIO + git.
 2. `firmware/overlay/` — our additions:
-   - `configstore.h` / `configstore.cpp` — `Config` struct (28 fields, mirrors
+   - `configstore.h` / `configstore.cpp` — `Config` struct (29 fields, mirrors
      `src-tauri/src/protocol/types.rs` `DeviceConfig`) with `load()` / `save()` /
      `dump()` over NVS namespace `"cfg"`.
    - `serial_handler.h` / `serial_handler.cpp` — `processSerial(Config&)` command
@@ -57,12 +57,13 @@ the vendored files against the new upstream.
 5. `firmware/copy_artifact.sh` — copies the built `.bin` into `firmware/dist/` and
    refreshes `manifest.json` (SHA256, commit, date). The app bundles that `.bin`.
 
-## Config keys (28)
+## Config keys (29)
 
 `apn`, `ssid`, `wpwd`, `srv_host`, `srv_port`, `srv_proto`, `srv_path`, `gnss`,
 `storage`, `obd`, `mems`, `wifi`, `ble`, `httpd`, `sim_pin`, `apn_user`, `apn_pass`,
-`ap_ssid`, `ap_pwd`, `motion_thr`, `jumpstart_v`, `cooling_t`, `gnss_always`,
-`gnss_reset_t`, `max_obd_err`, `srv_sync_int`, `pingback_int`, `psram`.
+`ap_ssid`, `ap_pwd`, `motion_thr`, `jumpstart_v`, `ign_rpm`, `cooling_t`,
+`gnss_always`, `gnss_reset_t`, `max_obd_err`, `srv_sync_int`, `pingback_int`,
+`psram`.
 
 Defaults match `DeviceConfig::default()` in `src-tauri/src/protocol/types.rs`.
 
@@ -79,11 +80,12 @@ Defaults match `DeviceConfig::default()` in `src-tauri/src/protocol/types.rs`.
   `https_post` switches the HTTP method), `srv_path`.
 - **Feature toggles:** `obd`, `mems`, `ble`, `httpd` (with `ap_ssid`/`ap_pwd`
   for its soft-AP), `gnss` (none/standalone/cellular), `gnss_always`,
-  `storage` (none/spiffs/sd).
+  `storage` (none/spiffs/sd), `ign_rpm` (ignition from engine RPM, see
+  "Traccar integration").
 - **Tunables (0 = keep firmware default):** `motion_thr`, `jumpstart_v` (mV→V),
   `cooling_t`, `gnss_reset_t`, `max_obd_err`, `srv_sync_int`.
-- **`pingback_int`:** 0 = ping-backs **disabled** (matches the app's docs), any
-  other value = seconds between standby pings.
+- **`pingback_int`:** seconds between parked heartbeats, default 300. 0 =
+  heartbeat **disabled** (matches the app's docs).
 - **Hardware fact (read-only):** `psram`.
 
 Strings override only when non-empty and numerics only when > 0, so an unset or
@@ -116,13 +118,29 @@ calling the modem's blocking `getIP()`, so a down modem can't stall the serial l
 
 - **Device temperature** (PID 0x82) is sent in tenths of a degree — Traccar's
   decoder divides by 10, so raw degrees displayed as one-tenth the real value.
-- **Ignition flag** (PID 0x92, from charging voltage vs the configured
-  jump-start threshold) arrives in Traccar as attribute `io146` — map it with a
-  computed attribute: `ignition = io146 == 1`.
+- **Ignition flag** (PID 0x92) arrives in Traccar as attribute `io146` — map it
+  with a computed attribute: `ignition = io146 == 1`. Default rule: battery
+  voltage above the configured jump-start threshold. With `ign_rpm=1` the
+  firmware uses engine RPM > 0 whenever the RPM reading is at most 10 s old
+  (OBD link up), and the voltage rule only without one. Use it when the car
+  charges below the jump-start voltage.
 - **Fuel level** (PID 0x2F, lowest-frequency OBD tier) arrives as `io303`.
-- **Last-known position with ping-backs**: a parked device transmits its most
-  recent telemetry frame together with each standby ping, so Traccar keeps a
-  current position while the vehicle sits.
+- **Parked heartbeat**: every `pingback_int` seconds in standby the telemetry
+  task connects, pings, and sends a fresh frame: battery voltage, ignition
+  (voltage rule; no RPM while parked), device temperature ×10, signal strength,
+  and the last GNSS fix since boot (lat/lng/alt/satellites). It never sends GPS
+  date/time, so Traccar stamps server time and battery charts stay correct.
+  Without a fix since boot the frame has no location and Traccar copies the
+  last stored one. The loop task refreshes battery and temperature every 30 s
+  while parked: it owns the OBD UART and MEMS I2C, the telemetry task owns the
+  modem only. With `srv_proto=https_get` the same values go out as an OsmAnd
+  query (`battery`, `ignition`, `deviceTemp`, `rssi`, `lat`, `lon`, `altitude`,
+  `sat`, no `timestamp`).
+- **Parked current, not yet measured:** on boards that read the battery through
+  the OBD co-processor (`devType` 12 or lower) the 30 s refresh sends `ATRV`
+  after the co-processor entered low power, which may wake it. Boards above 12
+  read the ADC and send no command. If parked drain rises on such a board, read
+  the battery once per heartbeat and re-enter low power after the read.
 
 ## Build (Docker only)
 
