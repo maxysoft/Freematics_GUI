@@ -75,6 +75,12 @@ if ! grep -q 'ENABLE_SERIAL_CMD' "${TELELOGGER_DIR}/platformio.ini"; then
     >> "${TELELOGGER_DIR}/platformio.ini"
 fi
 
+# Upstream leaves the platform unpinned; espressif32 >= 7 ships Arduino-ESP32
+# 3.x, which the upstream libraries do not compile against.
+ESP32_PLATFORM="${ESP32_PLATFORM:-espressif32@6.12.0}"
+sed -i "s/^platform = espressif32\$/platform = ${ESP32_PLATFORM}/" "${TELELOGGER_DIR}/platformio.ini"
+grep -q "^platform = ${ESP32_PLATFORM}\$" "${TELELOGGER_DIR}/platformio.ini"
+
 echo "==> [4/4] Building"
 cd "${TELELOGGER_DIR}"
 
