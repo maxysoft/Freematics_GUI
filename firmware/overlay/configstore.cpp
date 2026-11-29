@@ -168,6 +168,28 @@ void Config::defaults() {
     psram = false;
 }
 
+// Builds before 1.5.0 let pingback_int default to 0 (off): lift a stored 0 to 300 once; a later 0 persists.
+void Config::migrate() {
+#ifdef ARDUINO
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
+    uint8_t done = 0;
+    int16_t ping = -1;
+    nvs_get_u8(h, "pb_mig", &done);
+    if (!done) {
+        if (nvs_get_i16(h, "pingback_int", &ping) == ESP_OK && ping == 0) nvs_set_i16(h, "pingback_int", 300);
+        nvs_set_u8(h, "pb_mig", 1);
+        nvs_commit(h);
+    }
+    nvs_close(h);
+#else
+    if (!mock_nvs_get_u8(NS, "pb_mig", 0)) {
+        if (mock_nvs_get_i16(NS, "pingback_int", -1) == 0) mock_nvs_set_i16(NS, "pingback_int", 300);
+        mock_nvs_set_u8(NS, "pb_mig", 1);
+    }
+#endif
+}
+
 // Load -----------------------------------------------------------------------
 void Config::load() {
     defaults();

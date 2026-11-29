@@ -19,6 +19,7 @@
 #include "telestore.h"
 #include "teleclient.h"
 #include "config.h"
+#include "fcm_alarms.h"
 
 extern int16_t rssi;
 extern char devid[];
@@ -586,7 +587,8 @@ bool TeleClientHTTP::transmit(const char* packetBuffer, unsigned int packetSize)
     }
   }
 
-  char path[256];
+  // Max 300: the SIM7670 driver sprintf's "https://host:port" + path into a 512-byte buffer unbounded.
+  char path[300];
   bool success = false;
   int len;
   // FCM patch: GET vs POST decided at runtime (fcmSrvMethodGet) instead of the
@@ -597,12 +599,17 @@ bool TeleClientHTTP::transmit(const char* packetBuffer, unsigned int packetSize)
   if (fcmSrvMethodGet) {
     if (packetSize && packetBuffer[0] == '&') {
       len = snprintf(path, sizeof(path), "%s/push?id=%s%.*s", fcmSrvPath, devid, (int)packetSize, packetBuffer);
-    } else if (gd && gd->ts) {
-      len = snprintf(path, sizeof(path), "%s/push?id=%s&timestamp=%s&lat=%f&lon=%f&altitude=%d&speed=%f&heading=%d",
-        fcmSrvPath, devid, isoTime,
-        gd->lat, gd->lng, (int)gd->alt, gd->speed, (int)gd->heading);
     } else {
-      len = snprintf(path, sizeof(path), "%s/push?id=%s", fcmSrvPath, devid);
+      if (gd && gd->ts) {
+        len = snprintf(path, sizeof(path), "%s/push?id=%s&timestamp=%s&lat=%f&lon=%f&altitude=%d&speed=%f&heading=%d",
+          fcmSrvPath, devid, isoTime,
+          gd->lat, gd->lng, (int)gd->alt, gd->speed, (int)gd->heading);
+      } else {
+        len = snprintf(path, sizeof(path), "%s/push?id=%s", fcmSrvPath, devid);
+      }
+      int dropped;
+      len = fcmAppendQuery(path, len, sizeof(path), packetBuffer, packetSize, dropped);
+      if (dropped) Serial.println("[HTTP] params dropped");
     }
 #if ENABLE_WIFI
     if (wifi.connected()) {

@@ -3,6 +3,10 @@
 
 #include "configstore.h"
 
+#ifndef FCM_FW_VERSION
+#define FCM_FW_VERSION "unknown"
+#endif
+
 // Mirrors processBLE(): reads one line from Serial, dispatches command.
 // All responses terminated with \r\n.
 void processSerial(Config& cfg);

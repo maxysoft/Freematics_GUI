@@ -42,6 +42,7 @@ struct Config {
     bool psram;            // board_has_psram
 
     void defaults();
+    static void migrate();
     void load();
     void save();
     String dump() const;

@@ -70,8 +70,14 @@ echo "==> [3/4] Appending build flags"
 #    runtime choice (SD/SPIFFS/none via FileLogger*)
 #  - GNSS=GNSS_STANDALONE (1): default only; mode is runtime-branched
 #  - CONFIG_MODE_TIMEOUT=0: disable the firmware's own boot-time config stall
+#  - FCM_FW_VERSION: "version" from dist/manifest.json (FW_VER reply, boot log)
+FW_VERSION="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "${FW_DIR}/dist/manifest.json")"
+if [[ ! "${FW_VERSION}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+  echo "ERROR: invalid version '${FW_VERSION}' in dist/manifest.json" >&2
+  exit 1
+fi
 if ! grep -q 'ENABLE_SERIAL_CMD' "${TELELOGGER_DIR}/platformio.ini"; then
-  printf '\n; --- Freematics Config Manager overlay ---\nbuild_flags = -DENABLE_SERIAL_CMD=1 -DCONFIG_MODE_TIMEOUT=0 -DENABLE_OBD=1 -DENABLE_MEMS=1 -DENABLE_BLE=1 -DENABLE_HTTPD=1 -DSTORAGE=2 -DGNSS=1\n' \
+  printf '\n; --- Freematics Config Manager overlay ---\nbuild_flags = -DENABLE_SERIAL_CMD=1 -DCONFIG_MODE_TIMEOUT=0 -DENABLE_OBD=1 -DENABLE_MEMS=1 -DENABLE_BLE=1 -DENABLE_HTTPD=1 -DSTORAGE=2 -DGNSS=1 -DFCM_FW_VERSION=\\"%s\\"\n' "${FW_VERSION}" \
     >> "${TELELOGGER_DIR}/platformio.ini"
 fi
 
@@ -89,6 +95,8 @@ g++ -std=c++17 -I "${FW_DIR}/test" -I "${OVERLAY_DIR}" \
     "${FW_DIR}/test/configstore_test.cpp" -o /tmp/cs && /tmp/cs
 g++ -std=c++17 -I "${FW_DIR}/test" -I "${OVERLAY_DIR}" \
     "${FW_DIR}/test/serial_handler_test.cpp" -o /tmp/sh && /tmp/sh
+g++ -std=c++17 -I "${FW_DIR}/test" -I "${OVERLAY_DIR}" \
+    "${FW_DIR}/test/fcm_alarms_test.cpp" -o /tmp/fa && /tmp/fa
 
 echo "    -- ESP32 firmware build --"
 pio run -e esp32dev

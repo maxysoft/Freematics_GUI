@@ -133,6 +133,11 @@ int main() {
     processSerial(cfg);
     CHECK(Serial.out == "OK\r\n", "REBOOT returns OK");
 
+    // 16. FW_VER -> one line with the firmware version ("unknown" without -DFCM_FW_VERSION).
+    feed("FW_VER\r\n");
+    processSerial(cfg);
+    CHECK(Serial.out == "unknown\r\n", "FW_VER returns version line");
+
     if (failures == 0) {
         printf("\nALL SERIAL_HANDLER TESTS PASSED\n");
         return 0;

@@ -159,6 +159,11 @@ static void handleCommandLine(Config& cfg, String line) {
         }
     }
 
+    if (up == "FW_VER") {
+        Serial.print(FCM_FW_VERSION "\r\n");
+        return;
+    }
+
     // Live data queries — delegate to fcmLiveQuery() (real values on-device,
     // "N/A" via the weak default for host tests / un-patched builds). -------
     static const char* live[] = {

@@ -164,6 +164,32 @@ int main() {
     CHECK(c2.set("srv_proto", "https_post"), "valid srv_proto accepted");
     CHECK(c2.set("pingback_int", "0"), "pingback 0 (disable) accepted");
 
+    // 7. One-time pingback migration.
+    mock_nvs_reset();
+    mock_nvs_set_i16("cfg", "pingback_int", 0);
+    Config::migrate();
+    Config m;
+    m.load();
+    CHECK(m.pingback_int == 300, "stored pingback 0 migrated to 300");
+    m.pingback_int = 0;
+    m.save();
+    Config::migrate();
+    m.load();
+    CHECK(m.pingback_int == 0, "pingback 0 set after migration persists");
+    mock_nvs_reset();
+    Config::migrate();
+    m.load();
+    m.pingback_int = 0;
+    m.save();
+    Config::migrate();
+    m.load();
+    CHECK(m.pingback_int == 0, "fresh device: later pingback 0 persists");
+    mock_nvs_reset();
+    mock_nvs_set_i16("cfg", "pingback_int", 120);
+    Config::migrate();
+    m.load();
+    CHECK(m.pingback_int == 120, "non-zero pingback untouched");
+
     if (failures == 0) {
         printf("\nALL CONFIGSTORE TESTS PASSED\n");
         return 0;

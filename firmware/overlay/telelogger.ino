@@ -826,9 +826,13 @@ void process()
     buffer->add(PID_TOW, ELEMENT_UINT8, &one, sizeof(one));
   }
   fcmAlarm.towOn = tow;
-  // readDTC blocks the OBD link up to 60 s on a dead ECU: only with a fresh RPM reading, at most twice per session.
+  // One "03" request blocks the OBD link up to 10 s (OBD_TIMEOUT_LONG), +10 s per "SEARCHING...": only with a fresh RPM reading, at most twice per session.
   if (fcmDtc && fcmDtcDue(rpmOn, charging, fcmAlarm.dtcOn, fcmAlarm.dtcOff)) {
-    int n = obd.readDTC(dtc, sizeof(dtc) / sizeof(dtc[0]));
+    char resp[256];
+    int n = 0;
+    if (obd.link && obd.link->send("03\r") && obd.link->receive(resp, sizeof(resp), OBD_TIMEOUT_LONG) > 0) {
+      n = fcmParseDtcs(resp, dtc, sizeof(dtc) / sizeof(dtc[0]));
+    }
     Serial.print("DTC:");
     Serial.println(n);
     if (n > 0) {
@@ -1258,9 +1262,9 @@ void telemetry(void* inst)
       }
 
       if (syncInterval > 10000 && millis() - teleClient->lastSyncTime > syncInterval) {
-        Serial.println("[NET] Poor connection");
-        timeoutsNet++;
+        Serial.println("[NET] Keepalive");
         if (!teleClient->connect()) {
+          timeoutsNet++;
           connErrors++;
         }
       }
@@ -1618,6 +1622,7 @@ void setup()
   // the telemetry task starts (fcmApplyConfig snapshots the credential
   // Strings the telemetry task must never read live).
   fcmLiveMux = xSemaphoreCreateMutex();
+  Config::migrate();
   cfg.load();
   fcmApplyConfig(cfg);
   if (fcmProto == PROTOCOL_UDP) {
@@ -1642,6 +1647,7 @@ void setup()
   // from loop() and the standby wait loops, a stray byte would stall telemetry
   // and motion detection for a second per call. Keep the wait short.
   Serial.setTimeout(50);
+  Serial.println("FW:" FCM_FW_VERSION);
 
   // init LED pin
 #ifdef PIN_LED
