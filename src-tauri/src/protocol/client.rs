@@ -263,6 +263,12 @@ impl<P: SerialPortOps> SerialClient<P> {
     }
 
     pub fn set(&mut self, key: &str, val: &str) -> io::Result<()> {
+        if key.contains(['\r', '\n']) || val.contains(['\r', '\n']) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("setting {key:?} contains a line break"),
+            ));
+        }
         // Firmware's generic setter is `CFG=key=val` (only apn/ssid/wpwd have a
         // bare-key legacy form); prefix everything so all fields are accepted.
         self.command_expect_ok(&format!("CFG={key}={val}"), |resp| {
@@ -575,6 +581,16 @@ mod tests {
         let mock = client.port_ref();
         let expected = b"CFG=apn=internet.it\r\n";
         assert!(mock.write_buf().windows(expected.len()).any(|w| w == expected));
+    }
+
+    #[test]
+    fn set_rejects_line_breaks_without_writing() {
+        for (k, v) in [("apn", "x\r\nREBOOT"), ("apn", "x\nREBOOT"), ("a\rb", "x")] {
+            let mut client = SerialClient::new(MockPort::new(vec![b"OK\r".to_vec()]));
+            let err = client.set(k, v).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+            assert!(client.port_ref().write_buf().is_empty());
+        }
     }
 
     #[test]
