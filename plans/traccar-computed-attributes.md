@@ -56,6 +56,8 @@ Priority 0 (runs in the late computed-attributes stage). `ignition` and `fuelLev
 - Option B, `rpm` first (native, tier 1, present only while the ECU answers), `io146` as fallback:
   `(rpm ?? null) != null ? rpm > 0 : ((io146 ?? null) == null ? null : io146 == 1)`
 - Read the device's `jumpstart_v` first (app or `CFG_DUMP`). Recommendation: B. Decide through the standard Jev call with that fact.
+- **Decided 2026-11-29: RPM-first moved into the firmware (1.3.0-beta).** With `ign_rpm=1` (app: Hardware, *Ignition from engine RPM*) `io146` = RPM > 0 while the RPM reading is at most 10 s old, else the voltage rule. Traccar therefore keeps **Option A** (`io146` only); Option B is not needed.
+- Parked heartbeat frames carry `io146` by the voltage rule (no RPM while parked) and no GPS date/time: Traccar stamps server time, and without a fix since boot it copies the last stored location.
 
 ## Steps
 
