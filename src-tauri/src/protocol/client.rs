@@ -21,15 +21,19 @@ const DUMP_TERMINATOR: &str = "END";
 const DUMP_ATTEMPTS: u32 = 3;
 const DUMP_RETRY_DELAY: Duration = Duration::from_millis(400);
 
-/// Redact secret values before a serial command is written to the log.
-/// `wpwd=hunter2` becomes `wpwd=***`. Only affects logging, not the wire.
-fn redact(cmd: &str) -> String {
-    if let Some((key, _)) = cmd.split_once('=') {
-        if matches!(key, "wpwd" | "ap_pwd" | "apn_pass" | "sim_pin") {
-            return format!("{key}=***");
+/// Redact secret values before a serial line is written to the log.
+/// `CFG=wpwd=hunter2` and `wpwd=hunter2` lose the value. Only affects logging, not the wire.
+fn redact(line: &str) -> String {
+    let body = line.strip_prefix("CFG=").unwrap_or(line);
+    if let Some((key, _)) = body.split_once('=') {
+        if matches!(
+            key.trim().to_ascii_lowercase().as_str(),
+            "wpwd" | "ap_pwd" | "apn_pass" | "sim_pin"
+        ) {
+            return format!("{}{key}=***", &line[..line.len() - body.len()]);
         }
     }
-    cmd.to_string()
+    line.to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,7 +116,7 @@ impl<P: SerialPortOps> SerialClient<P> {
         self.port.flush()?;
         let resp = self.read_line();
         match &resp {
-            Ok(line) => log::debug!("serial RX: {line:?}"),
+            Ok(line) => log::debug!("serial RX: {:?}", redact(line)),
             Err(e) if quiet => log::debug!("serial RX (quiet) after TX {:?}: {e}", redact(cmd)),
             Err(e) => log::warn!("serial RX failed after TX {:?}: {e}", redact(cmd)),
         }
@@ -196,7 +200,7 @@ impl<P: SerialPortOps> SerialClient<P> {
                     if is_match(t) {
                         return Ok(Some(t.to_string()));
                     }
-                    log::debug!("serial RX (chatter, skipped): {t:?}");
+                    log::debug!("serial RX (chatter, skipped): {:?}", redact(t));
                 }
                 // A read timeout (no data this window) is NOT the end: the
                 // firmware may be busy in its telemetry/cellular cycle and answer
@@ -447,6 +451,16 @@ fn is_status_noise(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redact_hides_secret_values_in_cfg_commands_and_dump_lines() {
+        assert_eq!(redact("CFG=wpwd=hunter2"), "CFG=wpwd=***");
+        assert_eq!(redact("CFG=sim_pin=1234"), "CFG=sim_pin=***");
+        assert_eq!(redact("apn_pass=secret"), "apn_pass=***");
+        assert_eq!(redact("WPWD=hunter2"), "WPWD=***");
+        assert_eq!(redact("CFG=apn=internet.it"), "CFG=apn=internet.it");
+        assert_eq!(redact("BATT"), "BATT");
+    }
     use std::collections::VecDeque;
     use std::io::Cursor;
 
