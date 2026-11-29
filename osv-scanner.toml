@@ -1,0 +1,84 @@
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0344"
+ignoreUntil = 2027-03-01
+reason = "ruzstd 0.8 via object 0.39 parses only local build artifacts; fix needs semver-incompatible 0.9, wait for upstream."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0081"
+ignoreUntil = 2027-03-01
+reason = "unic-* unmaintained (no fix), pulled in by tauri urlpattern; no untrusted input."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0075"
+ignoreUntil = 2027-03-01
+reason = "unic-* unmaintained (no fix), pulled in by tauri urlpattern; no untrusted input."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0080"
+ignoreUntil = 2027-03-01
+reason = "unic-* unmaintained (no fix), pulled in by tauri urlpattern; no untrusted input."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0100"
+ignoreUntil = 2027-03-01
+reason = "unic-* unmaintained (no fix), pulled in by tauri urlpattern; no untrusted input."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0098"
+ignoreUntil = 2027-03-01
+reason = "unic-* unmaintained (no fix), pulled in by tauri urlpattern; no untrusted input."
+
+[[IgnoredVulns]]
+id = "GHSA-82fw-gwwq-j7x9"
+ignoreUntil = 2027-03-01
+reason = "vitest 3 test runner, dev only, not shipped; fix needs vitest 4 major upgrade."
+
+[[IgnoredVulns]]
+id = "GHSA-qxg6-89mg-rqv8"
+ignoreUntil = 2027-03-01
+reason = "@vitest/mocker, dev only, not shipped; fix needs vitest 4 major upgrade."
+
+[[IgnoredVulns]]
+id = "GHSA-5gmw-xhrv-c9v3"
+ignoreUntil = 2027-03-01
+reason = "tinypool via vitest 3, dev only, not shipped; fix needs vitest 4 major upgrade."
+
+[[IgnoredVulns]]
+id = "GHSA-85c8-ppgw-ccpr"
+ignoreUntil = 2027-03-01
+reason = "tinypool via vitest 3, dev only, not shipped; fix needs vitest 4 major upgrade."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-03-01
+reason = "chrono unmaintained notice, no vulnerability; used for timestamps only."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0429"
+ignoreUntil = 2027-03-01
+reason = "glib 0.18 VariantStrIter unsoundness; gtk-rs 0.18 is pinned by tauri/wry on Linux, app never iterates GVariant strings."
+
+[[IgnoredVulns]]
+id = "GHSA-wrw7-89jp-8q8g"
+ignoreUntil = 2027-03-01
+reason = "Alias of RUSTSEC-2024-0429 (glib 0.18), pinned by tauri/wry."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0370"
+ignoreUntil = 2027-03-01
+reason = "proc-macro-error unmaintained, build-time proc macro only."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0194"
+ignoreUntil = 2027-03-01
+reason = "quick-xml 0.39 via plist via tauri: parses local plist files only; fix needs semver-incompatible 0.41 upstream."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0195"
+ignoreUntil = 2027-03-01
+reason = "quick-xml 0.39 via plist via tauri: parses local plist files only; fix needs semver-incompatible 0.41 upstream."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0235"
+ignoreUntil = 2027-03-01
+reason = "rkyv 0.7 not in the app's normal/build dependency graph; fix needs 0.8 upstream."

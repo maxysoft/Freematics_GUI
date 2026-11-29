@@ -1,0 +1,27 @@
+name: checks
+
+on:
+  push:
+    branches: [master, release]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - run: bash scripts/check-version.sh
+
+  osv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Scan lockfiles
+        # v2.7.1
+        run: docker run --rm -v "$PWD:/src" -w /src ghcr.io/google/osv-scanner@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde scan --config=osv-scanner.toml --lockfile=package-lock.json --lockfile=src-tauri/Cargo.lock
