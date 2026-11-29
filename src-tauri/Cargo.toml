@@ -1,6 +1,6 @@
 [package]
 name = "freematics-config-manager"
-version = "0.1.0"
+version = "1.0.1-beta"
 description = "Freematics Config Manager"
 edition = "2021"
 

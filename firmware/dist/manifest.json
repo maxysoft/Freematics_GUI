@@ -1,7 +1,7 @@
 {
-  "version": "1.2.0-beta",
-  "sha256": "6abbf985e6191c4cf1694f120e9359c6b432184aef4959172552b2c527eccf98",
+  "version": "1.2.1-beta",
+  "sha256": "2ed9de6b892813dffa2aa0324a3785ae33eaf457ff9f0cf9274c0264f5004772",
   "binary": "telelogger-patched.bin",
   "built_from_commit": "9b0a68d",
-  "built_at": "2026-08-11"
+  "built_at": "2026-11-29"
 }
