@@ -128,12 +128,17 @@ pub struct DeviceConfig {
     pub motion_threshold: f32,
     pub jumpstart_voltage: i32,
     pub ignition_from_rpm: bool,
+    pub tow_speed: i32,
+    pub tow_delay: i32,
+    pub report_dtcs: bool,
     pub cooling_down_temp: i32,
     pub gnss_always_on: bool,
     pub gnss_reset_timeout: i32,
     pub max_obd_errors: i32,
     pub server_sync_interval: i32,
     pub ping_back_interval: i32,
+    pub low_battery_alarm_voltage: i32,
+    pub low_battery_cutoff_voltage: i32,
     pub board_has_psram: bool,
 }
 
@@ -166,12 +171,17 @@ impl Default for DeviceConfig {
             motion_threshold: 0.4,
             jumpstart_voltage: 14500,
             ignition_from_rpm: false,
+            tow_speed: 10,
+            tow_delay: 5,
+            report_dtcs: true,
             cooling_down_temp: 80,
             gnss_always_on: false,
             gnss_reset_timeout: 0,
             max_obd_errors: 5,
             server_sync_interval: 30,
             ping_back_interval: 300,
+            low_battery_alarm_voltage: 12000,
+            low_battery_cutoff_voltage: 11800,
             board_has_psram: false,
         }
     }
@@ -234,6 +244,9 @@ impl DeviceConfig {
                 "motion_thr" | "motion_threshold" => cfg.motion_threshold = parse_f32(val),
                 "jumpstart_v" | "jumpstart_voltage" => cfg.jumpstart_voltage = parse_i32(val),
                 "ign_rpm" | "ignition_from_rpm" => cfg.ignition_from_rpm = parse_bool(val),
+                "tow_kph" | "tow_speed" => cfg.tow_speed = parse_i32(val),
+                "tow_sec" | "tow_delay" => cfg.tow_delay = parse_i32(val),
+                "dtc" | "report_dtcs" => cfg.report_dtcs = parse_bool(val),
                 "cooling_t" | "cooling_temp" | "cooling_down_temp" => {
                     cfg.cooling_down_temp = parse_i32(val)
                 }
@@ -247,6 +260,12 @@ impl DeviceConfig {
                 }
                 "pingback_int" | "ping_interval" | "ping_back_interval" => {
                     cfg.ping_back_interval = parse_i32(val)
+                }
+                "lowbat_v" | "low_battery_alarm_voltage" => {
+                    cfg.low_battery_alarm_voltage = parse_i32(val)
+                }
+                "lowbat_cut" | "low_battery_cutoff_voltage" => {
+                    cfg.low_battery_cutoff_voltage = parse_i32(val)
                 }
                 "psram" | "board_has_psram" => cfg.board_has_psram = parse_bool(val),
                 _ => {}
@@ -279,6 +298,9 @@ impl DeviceConfig {
             ("motion_thr".to_string(), self.motion_threshold.to_string()),
             ("jumpstart_v".to_string(), self.jumpstart_voltage.to_string()),
             ("ign_rpm".to_string(), bool_str(self.ignition_from_rpm)),
+            ("tow_kph".to_string(), self.tow_speed.to_string()),
+            ("tow_sec".to_string(), self.tow_delay.to_string()),
+            ("dtc".to_string(), bool_str(self.report_dtcs)),
             ("cooling_t".to_string(), self.cooling_down_temp.to_string()),
             ("gnss_always".to_string(), bool_str(self.gnss_always_on)),
             ("gnss_reset_t".to_string(), self.gnss_reset_timeout.to_string()),
@@ -291,6 +313,8 @@ impl DeviceConfig {
                 "pingback_int".to_string(),
                 self.ping_back_interval.to_string(),
             ),
+            ("lowbat_v".to_string(), self.low_battery_alarm_voltage.to_string()),
+            ("lowbat_cut".to_string(), self.low_battery_cutoff_voltage.to_string()),
             ("psram".to_string(), bool_str(self.board_has_psram)),
         ]
     }
@@ -333,6 +357,11 @@ mod tests {
             "motion_thr=0.4".to_string(),
             "jumpstart_v=14500".to_string(),
             "ign_rpm=1".to_string(),
+            "tow_kph=15".to_string(),
+            "tow_sec=90".to_string(),
+            "dtc=0".to_string(),
+            "lowbat_v=12200".to_string(),
+            "lowbat_cut=11900".to_string(),
             "cooling_temp=80".to_string(),
             "gnss_always_on=0".to_string(),
             "gnss_reset_to=0".to_string(),
@@ -360,6 +389,11 @@ mod tests {
         assert!((cfg.motion_threshold - 0.4).abs() < 1e-6);
         assert_eq!(cfg.jumpstart_voltage, 14500);
         assert!(cfg.ignition_from_rpm);
+        assert_eq!(cfg.tow_speed, 15);
+        assert_eq!(cfg.tow_delay, 90);
+        assert!(!cfg.report_dtcs);
+        assert_eq!(cfg.low_battery_alarm_voltage, 12200);
+        assert_eq!(cfg.low_battery_cutoff_voltage, 11900);
         assert_eq!(cfg.cooling_down_temp, 80);
         assert_eq!(cfg.max_obd_errors, 5);
         assert_eq!(cfg.server_sync_interval, 30);
@@ -369,7 +403,7 @@ mod tests {
     fn to_set_commands_covers_all_fields() {
         let cfg = DeviceConfig::default();
         let cmds = cfg.to_set_commands();
-        assert_eq!(cmds.len(), 29);
+        assert_eq!(cmds.len(), 34);
         let keys: Vec<&str> = cmds.iter().map(|(k, _)| k.as_str()).collect();
         for expected in [
             "apn",
@@ -394,6 +428,11 @@ mod tests {
             "motion_thr",
             "jumpstart_v",
             "ign_rpm",
+            "tow_kph",
+            "tow_sec",
+            "dtc",
+            "lowbat_v",
+            "lowbat_cut",
             "cooling_t",
             "gnss_always",
             "gnss_reset_t",
@@ -429,6 +468,11 @@ mod tests {
         assert_eq!(cfg.server_sync_interval, 30);
         assert_eq!(cfg.ping_back_interval, 300);
         assert!(!cfg.ignition_from_rpm);
+        assert_eq!(cfg.tow_speed, 10);
+        assert_eq!(cfg.tow_delay, 5);
+        assert!(cfg.report_dtcs);
+        assert_eq!(cfg.low_battery_alarm_voltage, 12000);
+        assert_eq!(cfg.low_battery_cutoff_voltage, 11800);
     }
 
     #[test]
@@ -439,8 +483,14 @@ mod tests {
         cfg.server_port = 8081;
         cfg.enable_wifi = true;
         cfg.ignition_from_rpm = true;
+        cfg.tow_speed = 25;
+        cfg.report_dtcs = false;
+        cfg.low_battery_alarm_voltage = 12300;
         let cmds = cfg.to_set_commands();
         assert!(cmds.contains(&("ign_rpm".to_string(), "1".to_string())));
+        assert!(cmds.contains(&("tow_kph".to_string(), "25".to_string())));
+        assert!(cmds.contains(&("dtc".to_string(), "0".to_string())));
+        assert!(cmds.contains(&("lowbat_v".to_string(), "12300".to_string())));
         let lines: Vec<String> = cmds
             .iter()
             .map(|(k, v)| format!("{k}={v}"))
@@ -451,5 +501,8 @@ mod tests {
         assert_eq!(parsed.server_port, 8081);
         assert!(parsed.enable_wifi);
         assert!(parsed.ignition_from_rpm);
+        assert_eq!(parsed.tow_speed, 25);
+        assert!(!parsed.report_dtcs);
+        assert_eq!(parsed.low_battery_alarm_voltage, 12300);
     }
 }

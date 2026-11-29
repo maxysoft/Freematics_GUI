@@ -65,6 +65,22 @@ pub fn validate_config(cfg: &crate::protocol::types::DeviceConfig) -> Result<(),
             cfg.motion_threshold
         ));
     }
+    for (name, v, max) in [
+        ("low_battery_alarm_voltage", cfg.low_battery_alarm_voltage, 30_000),
+        ("low_battery_cutoff_voltage", cfg.low_battery_cutoff_voltage, 30_000),
+        ("tow_speed", cfg.tow_speed, 250),
+        ("tow_delay", cfg.tow_delay, 3600),
+    ] {
+        if !(0..=max).contains(&v) {
+            return Err(format!("{name} out of range (0-{max}): {v}"));
+        }
+    }
+    let (alarm, cut) = (cfg.low_battery_alarm_voltage, cfg.low_battery_cutoff_voltage);
+    if alarm > 0 && cut > 0 && alarm <= cut {
+        return Err(format!(
+            "low_battery_alarm_voltage ({alarm}) must be above low_battery_cutoff_voltage ({cut})"
+        ));
+    }
     for (name, v) in [
         ("gnss_reset_timeout", cfg.gnss_reset_timeout),
         ("max_obd_errors", cfg.max_obd_errors),
@@ -175,6 +191,67 @@ mod tests {
         v["config"].as_object_mut().unwrap().remove("ignition_from_rpm");
         let parsed = parse_backup_json(&v.to_string()).unwrap();
         assert!(!parsed.config.ignition_from_rpm);
+    }
+
+    #[test]
+    fn parse_backup_json_without_new_alarm_fields_uses_defaults() {
+        let mut v = serde_json::to_value(fixture_backup()).unwrap();
+        for k in [
+            "tow_speed",
+            "tow_delay",
+            "report_dtcs",
+            "low_battery_alarm_voltage",
+            "low_battery_cutoff_voltage",
+        ] {
+            v["config"].as_object_mut().unwrap().remove(k);
+        }
+        let parsed = parse_backup_json(&v.to_string()).unwrap();
+        assert_eq!(parsed.config.tow_speed, 10);
+        assert_eq!(parsed.config.tow_delay, 5);
+        assert!(parsed.config.report_dtcs);
+        assert_eq!(parsed.config.low_battery_alarm_voltage, 12000);
+        assert_eq!(parsed.config.low_battery_cutoff_voltage, 11800);
+    }
+
+    #[test]
+    fn validate_config_rejects_out_of_range_alarm_fields() {
+        let cases: [(&str, fn(&mut DeviceConfig)); 8] = [
+            ("low_battery_alarm_voltage", |c| c.low_battery_alarm_voltage = 30_001),
+            ("low_battery_alarm_voltage", |c| c.low_battery_alarm_voltage = -1),
+            ("low_battery_cutoff_voltage", |c| c.low_battery_cutoff_voltage = 30_001),
+            ("low_battery_cutoff_voltage", |c| c.low_battery_cutoff_voltage = -1),
+            ("tow_speed", |c| c.tow_speed = 251),
+            ("tow_speed", |c| c.tow_speed = -1),
+            ("tow_delay", |c| c.tow_delay = 3601),
+            ("tow_delay", |c| c.tow_delay = -1),
+        ];
+        for (name, mutate) in cases {
+            let mut cfg = DeviceConfig::default();
+            mutate(&mut cfg);
+            let err = validate_config(&cfg).unwrap_err();
+            assert!(err.contains(name), "{name}: {err}");
+        }
+        let mut cfg = DeviceConfig::default();
+        cfg.low_battery_alarm_voltage = 30_000;
+        cfg.low_battery_cutoff_voltage = 0;
+        cfg.tow_speed = 250;
+        cfg.tow_delay = 3600;
+        assert!(validate_config(&cfg).is_ok());
+    }
+
+    #[test]
+    fn validate_config_alarm_must_exceed_cutoff_unless_either_off() {
+        let mut cfg = DeviceConfig::default();
+        cfg.low_battery_alarm_voltage = 11800;
+        cfg.low_battery_cutoff_voltage = 11800;
+        assert!(validate_config(&cfg).unwrap_err().contains("low_battery_alarm_voltage"));
+        cfg.low_battery_alarm_voltage = 11000;
+        assert!(validate_config(&cfg).is_err());
+        cfg.low_battery_cutoff_voltage = 0;
+        assert!(validate_config(&cfg).is_ok());
+        cfg.low_battery_alarm_voltage = 0;
+        cfg.low_battery_cutoff_voltage = 11800;
+        assert!(validate_config(&cfg).is_ok());
     }
 
     #[test]

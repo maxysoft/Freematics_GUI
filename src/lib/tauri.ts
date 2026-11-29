@@ -39,12 +39,17 @@ export interface DeviceConfig {
   motion_threshold: number;
   jumpstart_voltage: number;
   ignition_from_rpm: boolean;
+  tow_speed: number;
+  tow_delay: number;
+  report_dtcs: boolean;
   cooling_down_temp: number;
   gnss_always_on: boolean;
   gnss_reset_timeout: number;
   max_obd_errors: number;
   server_sync_interval: number;
   ping_back_interval: number;
+  low_battery_alarm_voltage: number;
+  low_battery_cutoff_voltage: number;
   board_has_psram: boolean;
 }
 

@@ -62,6 +62,8 @@ Where the device sends its telemetry:
 - **Server path** — HTTP path for HTTPS protocols (e.g. `/api/positions`).
 - **Sync interval** — how often (seconds) the device uploads data.
 - **Parked heartbeat interval** — while parked, the device wakes the modem every N seconds and sends its last known location, battery voltage, ignition, device temperature and signal strength. `0` disables it. Default `300`. Shorter intervals drain the car battery more.
+- **Low-battery alarm (mV)** — sends a low-battery flag to the server (Traccar alarm `lowBattery`) when the battery stays below this voltage for 30 s while awake, or at any parked heartbeat. `12000` = 12.0 V. `0` disables. Applied on restart.
+- **Heartbeat cut-off (mV)** — while parked, skips the heartbeat (the modem stays off) when the battery is below this voltage, to protect the car battery. Resumes by itself when the voltage recovers. `11800` = 11.8 V. `0` disables. Keep it below the low-battery alarm voltage; the app rejects a non-zero alarm voltage that is not above a non-zero cut-off. Applied on restart.
 
 ### Hardware
 
@@ -75,6 +77,9 @@ Device behaviour and sensor toggles:
 - **Motion threshold** — accelerometer threshold for motion detection.
 - **Jump-start voltage** — voltage below which the device enters low-power mode.
 - **Ignition from engine RPM** — when on, ignition = engine RPM > 0 whenever the ECU answers. The jump-start voltage rule is used only when there is no RPM reading. Recommended when the car charges below the jump-start voltage. Applied on restart.
+- **Tow alarm speed (km/h)** — GPS speed that counts as moving for the tow alarm. `0` = use only the accelerometer. Applied on restart.
+- **Tow alarm delay (s)** — raises a tow alarm when the car keeps moving (GPS speed or accelerometer motion) for this many seconds while the ECU does not answer and the battery is at or below the jump-start voltage. With OBD off only the voltage counts, so set the jump-start voltage below your car's charging voltage. `0` disables. Applied on restart.
+- **Report fault codes** — reads the engine fault codes (DTCs) once when the engine starts and once at the first engine stop while the ECU still answers, and sends them to the server (Traccar attribute `dtcs`). Needs OBD. Applied on restart.
 - **Cooling-down temp** — engine temperature threshold for cooldown logic.
 - **GNSS always-on / reset timeout / max OBD errors / board has PSRAM** — advanced flags.
 

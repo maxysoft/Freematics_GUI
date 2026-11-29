@@ -63,12 +63,17 @@ mod tests {
         cfg.motion_threshold = 0.4;
         cfg.jumpstart_voltage = 14500;
         cfg.ignition_from_rpm = false;
+        cfg.tow_speed = 10;
+        cfg.tow_delay = 5;
+        cfg.report_dtcs = true;
         cfg.cooling_down_temp = 80;
         cfg.gnss_always_on = false;
         cfg.gnss_reset_timeout = 0;
         cfg.max_obd_errors = 5;
         cfg.server_sync_interval = 30;
         cfg.ping_back_interval = 0;
+        cfg.low_battery_alarm_voltage = 12000;
+        cfg.low_battery_cutoff_voltage = 11800;
         cfg.board_has_psram = false;
         cfg
     }
@@ -109,12 +114,17 @@ mod tests {
             "motion_threshold",
             "jumpstart_voltage",
             "ignition_from_rpm",
+            "tow_speed",
+            "tow_delay",
+            "report_dtcs",
             "cooling_down_temp",
             "gnss_always_on",
             "gnss_reset_timeout",
             "max_obd_errors",
             "server_sync_interval",
             "ping_back_interval",
+            "low_battery_alarm_voltage",
+            "low_battery_cutoff_voltage",
             "board_has_psram",
         ] {
             assert!(json.contains(field), "json missing field: {field}");
