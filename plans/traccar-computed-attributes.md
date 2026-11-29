@@ -23,6 +23,9 @@ Key = PID in hex as sent; Traccar parses it as hex, unknown keys get the decimal
 | 0x10C, 0x10D, 0x111, 0x104, 0x105 | OBD rpm, speed, throttle, load, coolant | tier 1/3 | native: `rpm`, `obdSpeed`, `throttle`, `engineLoad`, `coolantTemp` |
 | 0x24 | battery voltage ×100 | every frame | native `battery` (V) |
 | 0x81, 0x82, 0x20 | signal, device temp ×10, accelerometer | every frame | native `rssi`, `deviceTemp`, `acceleration` |
+| 0x93 | low-battery flag `1` (fw 1.4.0-beta, `lowbat_v`) | heartbeats below threshold; awake frames after 30 s below | `io147` |
+| 0x94 | tow flag `1` (fw 1.4.0-beta, `tow_kph`/`tow_sec`) | while moving with engine off past the delay | `io148` |
+| 0x95 | DTC codes `P0133;P0420` (fw 1.4.0-beta, `dtc`) | engine on + engine off, only when ≥1 code | `io149` |
 
 OBD values arrive already in physical units (Freematics OBD library converts them).
 
@@ -35,6 +38,10 @@ OBD values arrive already in physical units (Freematics OBD library converts the
 | `intakeTemp` | number | `(io271 ?? null) == null ? null : io271 * 1` |
 | `fuelPressure` | number | `(io266 ?? null) == null ? null : io266 * 1` |
 | `timingAdvance` | number | `(io270 ?? null) == null ? null : io270 * 1` |
+| `alarm` | string | `(io148 ?? null) == 1 ? "tow" : ((io147 ?? null) == 1 ? "lowBattery" : null)` |
+| `dtcs` | string | `(io149 ?? null)` |
+
+Thresholds live on the device (app settings), so the Traccar expressions stay fixed. HTTPS GET heartbeats send the flag as query parameter `io147=1`, so the same expression covers both transports. `alarm` and `dtcs` stay out of `processing.copyAttributes`. Unverified: whether consecutive frames with the same alarm raise one event or one per frame (`event.ignoreDuplicateAlerts`); the rehearsal sends D twice to check.
 
 Priority 0 (runs in the late computed-attributes stage). `ignition` and `fuelLevel` are Traccar standard keys: the web UI translates them and the ignition events, engine hours and trip reports use `ignition`.
 
@@ -65,7 +72,7 @@ Size: small (one ~80-line script, one doc section). Main session builds it; one 
 
 1. **Script `scripts/traccar_attributes.py`**, Python stdlib only, runs in the local `python:3.12-alpine` image with `-I`.
    - Env `TRACCAR_URL`, `TRACCAR_TOKEN` (Bearer API token); argument: device unique id.
-   - Upserts the five attributes, matched by `attribute` name: `GET`, then `POST` or `PUT /api/attributes/computed`.
+   - Upserts the seven attributes, matched by `attribute` name: `GET`, then `POST` or `PUT /api/attributes/computed`.
    - Links each to the device: `POST /api/permissions` `{deviceId, attributeId}`; an existing link is not an error.
    - Sets device attribute `processing.copyAttributes` via `PUT /api/devices/{id}`, merged into the existing attributes.
    - Idempotent: a second run changes nothing. The token never goes into the repo, a log line or the command echo.
@@ -76,8 +83,11 @@ Size: small (one ~80-line script, one doc section). Main session builds it; one 
      - A, full: `REHEARSAL1#0:1000,A:45.0,B:9.0,24:1380,92:1,10C:850,12F:45,10F:30,10A:300,10E:12*00`
      - B, tier 1 only: `REHEARSAL1#0:2000,24:1250,92:0,10C:0*00`
      - C, no OBD, no battery: `REHEARSAL1#0:3000*00`
+     - D, low battery: `REHEARSAL1#0:4000,24:1150,93:1*00`
+     - E, tow + low battery: `REHEARSAL1#0:5000,24:1150,93:1,94:1*00`
+     - F, fault codes: `REHEARSAL1#0:6000,24:1400,95:P0133;P0420*00`
    - Run the script, send A, B, C, read `GET /api/positions?deviceId=` after each.
-   - Pass when: A has `ignition` true and `fuelLevel` 45 as a number (not `"45"`); B still has `fuelLevel` 45 (copied) and the chosen ignition result; C has no `ignition`; `docker logs traccar-rehearsal 2>&1 | grep -c "Attribute computation error"` prints 0; a second script run creates no duplicates.
+   - Pass when: A has `ignition` true and `fuelLevel` 45 as a number (not `"45"`); B still has `fuelLevel` 45 (copied) and the chosen ignition result; C has no `ignition`; D has `alarm` `lowBattery` and an alarm event; E has `alarm` `tow`; F has `dtcs` `P0133;P0420` and no `alarm`; `docker logs traccar-rehearsal 2>&1 | grep -c "Attribute computation error"` prints 0; a second script run creates no duplicates.
    - `??` throws on an undefined variable: try `empty(io303) ? null : io303 * 1`. Both fail: drop the guard, accept the WARN lines, note it in `.audit/AUDIT.md`.
    - Teardown: container and volume removed.
 3. **Production.** Needs from the user: SSH access to the server and an API token (web UI: Settings, Preferences, Token). Confirm with the user before the restart.
