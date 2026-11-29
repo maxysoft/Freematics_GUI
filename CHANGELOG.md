@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.2.0-beta] - 2026-11-29
+
+App 1.2.0-beta bundles firmware 1.4.0-beta.
+
+### Added
+- **Low-battery alarm** (Server view, `lowbat_v`, default 12000 mV = 12.0 V, 0 = off). The firmware sends PID 0x93 = 1 (Traccar `io147`) on parked heartbeats while the battery is below the threshold, and on frames while awake once the battery has stayed below it for 30 s, so engine cranking dips don't count. A Traccar computed attribute turns it into alarm `lowBattery`.
+- **Heartbeat cut-off** (Server view, `lowbat_cut`, default 11800 mV = 11.8 V, 0 = off). While parked, the first heartbeat below the cut-off still goes out (with the low-battery flag); after that the device skips heartbeats and keeps the modem off until the voltage recovers. The app and backup import refuse an alarm voltage at or below the cut-off.
+- **Tow alarm** (Hardware view, `tow_kph` default 10 km/h, `tow_sec` default 5 s, `tow_sec` 0 = off). Hits are accelerometer samples above the motion threshold (sampled every 50 ms while awake) and GPS speeds at or above `tow_kph`. Hits less than 10 s apart form one streak; the alarm fires when a streak spans at least `tow_sec`, so a single bump or GPS glitch never fires it. It needs the ECU not answering (checked every frame) and the battery at or below the jump-start voltage. The firmware then sends PID 0x94 = 1 (Traccar `io148`, alarm `tow`).
+- **Fault codes** (Hardware view, `dtc`, on by default). The firmware reads the engine fault codes once when the engine starts and once at the first engine stop while the ECU still answers, at most once each per wake, and sends them as PID 0x95 (Traccar `io149`, for example `P0133;P0420`), mapped to `dtcs`. Cars whose ECU stops answering at key-off get only the start read. Decoding assumes CAN (cars from about 2008).
+- `scripts/test.sh` runs the Docker test and build commands under one lock, so only one toolchain build runs at a time.
+
+### Changed
+- Devices updated from older firmware get the new defaults too: low-battery alarm 12.0 V, cut-off 11.8 V, tow alarm on, fault codes on. Set them to 0 / off in the app if you don't want them.
+- Firmware: the DTC read at OBD connect, which only printed a count, is replaced by the engine-on read.
+- With `https_get`, working frames carry no PIDs (unchanged), so only the heartbeat low-battery flag (`io147=1`) reaches Traccar.
+
+### Fixed
+- The app refuses a setting value that contains a line break instead of writing it to the device. A crafted backup file could otherwise send extra serial commands.
+
 ## [1.1.0-beta] - 2026-11-29
 
 App 1.1.0-beta bundles firmware 1.3.0-beta.
