@@ -160,6 +160,11 @@ void Config::defaults() {
     max_obd_err = 5;
     srv_sync_int = 30;
     pingback_int = 300;
+    lowbat_v = 12000;
+    lowbat_cut = 11800;
+    tow_kph = 10;
+    tow_sec = 5;
+    dtc = true;
     psram = false;
 }
 
@@ -194,6 +199,11 @@ void Config::load() {
     max_obd_err = getI16("max_obd_err", max_obd_err);
     srv_sync_int = getI16("srv_sync_int", srv_sync_int);
     pingback_int = getI16("pingback_int", pingback_int);
+    lowbat_v = getI16("lowbat_v", lowbat_v);
+    lowbat_cut = getI16("lowbat_cut", lowbat_cut);
+    tow_kph = getI16("tow_kph", tow_kph);
+    tow_sec = getI16("tow_sec", tow_sec);
+    dtc = getBool("dtc", dtc);
     psram = getBool("psram", psram);
 }
 
@@ -227,6 +237,11 @@ void Config::save() {
     setI16("max_obd_err", max_obd_err);
     setI16("srv_sync_int", srv_sync_int);
     setI16("pingback_int", pingback_int);
+    setI16("lowbat_v", lowbat_v);
+    setI16("lowbat_cut", lowbat_cut);
+    setI16("tow_kph", tow_kph);
+    setI16("tow_sec", tow_sec);
+    setBool("dtc", dtc);
     setBool("psram", psram);
 #ifdef ARDUINO
     nvs_handle_t h;
@@ -270,6 +285,11 @@ String Config::dump() const {
     s += "max_obd_err="; s += String(max_obd_err); s += "\n";
     s += "srv_sync_int="; s += String(srv_sync_int); s += "\n";
     s += "pingback_int="; s += String(pingback_int); s += "\n";
+    s += "lowbat_v="; s += String(lowbat_v); s += "\n";
+    s += "lowbat_cut="; s += String(lowbat_cut); s += "\n";
+    s += "tow_kph="; s += String(tow_kph); s += "\n";
+    s += "tow_sec="; s += String(tow_sec); s += "\n";
+    s += "dtc="; s += (dtc ? "1" : "0"); s += "\n";
     s += "psram="; s += (psram ? "1" : "0"); s += "\n";
     return s;
 }
@@ -334,6 +354,11 @@ bool Config::set(const String& key, const String& val) {
     else if (key == "max_obd_err") { if (!parseI16(val, max_obd_err)) return false; }
     else if (key == "srv_sync_int") { if (!parseI16(val, srv_sync_int)) return false; }
     else if (key == "pingback_int") { if (!parseI16(val, pingback_int)) return false; }
+    else if (key == "lowbat_v") { if (!parseI16(val, lowbat_v)) return false; }
+    else if (key == "lowbat_cut") { if (!parseI16(val, lowbat_cut)) return false; }
+    else if (key == "tow_kph") { if (!parseI16(val, tow_kph)) return false; }
+    else if (key == "tow_sec") { if (!parseI16(val, tow_sec)) return false; }
+    else if (key == "dtc") dtc = parseBool(val);
     else if (key == "psram") psram = parseBool(val);
     else return false;
     return true;
@@ -368,6 +393,11 @@ String Config::get(const String& key) const {
     if (key == "max_obd_err") return String(max_obd_err);
     if (key == "srv_sync_int") return String(srv_sync_int);
     if (key == "pingback_int") return String(pingback_int);
+    if (key == "lowbat_v") return String(lowbat_v);
+    if (key == "lowbat_cut") return String(lowbat_cut);
+    if (key == "tow_kph") return String(tow_kph);
+    if (key == "tow_sec") return String(tow_sec);
+    if (key == "dtc") return dtc ? "1" : "0";
     if (key == "psram") return psram ? "1" : "0";
     return "";
 }

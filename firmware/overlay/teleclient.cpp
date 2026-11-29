@@ -97,6 +97,10 @@ void CBuffer::serialize(CStorage& store)
       store.log(hdr->pid, (float*)(m_data + of), hdr->count, "%.2f");
       of += (uint16_t)hdr->count * sizeof(float);
       break;
+    case ELEMENT_TEXT:
+      store.log(hdr->pid, (const char*)(m_data + of), hdr->count);
+      of += hdr->count;
+      break;
     default:
       return;
     }

@@ -60,6 +60,11 @@ int main() {
     CHECK(c.psram == false, "default psram");
     CHECK(c.ign_rpm == false, "default ign_rpm");
     CHECK(c.pingback_int == 300, "default pingback_int");
+    CHECK(c.lowbat_v == 12000, "default lowbat_v");
+    CHECK(c.lowbat_cut == 11800, "default lowbat_cut");
+    CHECK(c.tow_kph == 10, "default tow_kph");
+    CHECK(c.tow_sec == 5, "default tow_sec");
+    CHECK(c.dtc == true, "default dtc");
 
     // 2. save() then load() round-trips.
     c.apn = "internet";
@@ -73,6 +78,11 @@ int main() {
     c.gnss_always = true;
     c.psram = true;
     c.ign_rpm = true;
+    c.lowbat_v = 11500;
+    c.lowbat_cut = 0;
+    c.tow_kph = 25;
+    c.tow_sec = 120;
+    c.dtc = false;
     c.save();
 
     Config c2;
@@ -88,8 +98,13 @@ int main() {
     CHECK(c2.gnss_always == true, "roundtrip gnss_always");
     CHECK(c2.psram == true, "roundtrip psram");
     CHECK(c2.ign_rpm == true, "roundtrip ign_rpm");
+    CHECK(c2.lowbat_v == 11500, "roundtrip lowbat_v");
+    CHECK(c2.lowbat_cut == 0, "roundtrip lowbat_cut");
+    CHECK(c2.tow_kph == 25, "roundtrip tow_kph");
+    CHECK(c2.tow_sec == 120, "roundtrip tow_sec");
+    CHECK(c2.dtc == false, "roundtrip dtc");
 
-    // 3. dump() produces all 29 keys.
+    // 3. dump() produces all 34 keys.
     String dump = c2.dump();
     std::string ds(dump.c_str());
     auto lines = split(ds, '\n');
@@ -99,7 +114,7 @@ int main() {
         "gnss","storage","obd","mems","wifi","ble","httpd","sim_pin",
         "apn_user","apn_pass","ap_ssid","ap_pwd","motion_thr","jumpstart_v","ign_rpm",
         "cooling_t","gnss_always","gnss_reset_t","max_obd_err","srv_sync_int",
-        "pingback_int","psram"
+        "pingback_int","lowbat_v","lowbat_cut","tow_kph","tow_sec","dtc","psram"
     };
     for (const auto& line : lines) {
         if (line.empty()) continue;
@@ -110,13 +125,15 @@ int main() {
             if (k == ek) { keycount++; break; }
         }
     }
-    CHECK(keycount == 29, "dump has all 29 keys");
+    CHECK(keycount == 34, "dump has all 34 keys");
 
     // 4. dump() values match.
     CHECK(ds.find("apn=internet") != std::string::npos, "dump apn value");
     CHECK(ds.find("srv_port=9999") != std::string::npos, "dump srv_port value");
     CHECK(ds.find("psram=1") != std::string::npos, "dump psram value");
     CHECK(ds.find("ign_rpm=1") != std::string::npos, "dump ign_rpm value");
+    CHECK(ds.find("lowbat_v=11500") != std::string::npos, "dump lowbat_v value");
+    CHECK(ds.find("dtc=0") != std::string::npos, "dump dtc value");
 
     // 5. set() / get() round-trip.
     CHECK(c2.set("apn", "newapn"), "set apn returns true");
@@ -126,6 +143,12 @@ int main() {
     CHECK(c2.get("obd") == "1", "get obd after set");
     CHECK(c2.set("ign_rpm", "0"), "set ign_rpm");
     CHECK(c2.get("ign_rpm") == "0", "get ign_rpm after set");
+    CHECK(c2.set("lowbat_cut", "11800") && c2.get("lowbat_cut") == "11800", "set/get lowbat_cut");
+    CHECK(c2.set("tow_kph", "0") && c2.get("tow_kph") == "0", "set/get tow_kph");
+    CHECK(c2.set("tow_sec", "3600") && c2.get("tow_sec") == "3600", "set/get tow_sec");
+    CHECK(c2.set("lowbat_v", "12500") && c2.get("lowbat_v") == "12500", "set/get lowbat_v");
+    CHECK(c2.set("dtc", "1") && c2.get("dtc") == "1", "set/get dtc");
+    CHECK(!c2.set("lowbat_v", "40000"), "lowbat_v overflow rejected");
 
     // 6. Validation: out-of-range numerics and unknown enum tokens are
     // rejected (previously they got an OK and silently wrapped/fell back).

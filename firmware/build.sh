@@ -56,7 +56,7 @@ git -C "${REPO_DIR}" clean -fdq -e .pio -- firmware_v5/telelogger/
 
 echo "==> [2/4] Copying overlay (vendored patched sources + additions)"
 for f in configstore.h configstore.cpp serial_handler.h serial_handler.cpp \
-         telelogger.ino teleclient.h teleclient.cpp telestore.h dataserver.cpp; do
+         telelogger.ino teleclient.h teleclient.cpp telestore.h dataserver.cpp fcm_alarms.h; do
   cp -v "${OVERLAY_DIR}/${f}" "${TELELOGGER_DIR}/"
 done
 
