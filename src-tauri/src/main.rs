@@ -53,7 +53,6 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::detect_devices_cmd,
-            commands::list_ports,
             commands::get_config,
             commands::set_config,
             commands::get_live_data,

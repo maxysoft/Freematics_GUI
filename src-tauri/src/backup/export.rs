@@ -28,7 +28,14 @@ pub fn export_config<P: SerialPortOps>(
 /// Write a `BackupFile` as pretty JSON to `path`.
 pub fn write_backup_file(path: &str, backup: &BackupFile) -> Result<(), String> {
     let json = export_to_json(backup)?;
-    let mut file = fs::File::create(path).map_err(|e| format!("failed to create {path}: {e}"))?;
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut file = opts.open(path).map_err(|e| format!("failed to create {path}: {e}"))?;
+    #[cfg(unix)]
+    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))
+        .map_err(|e| format!("failed to restrict {path}: {e}"))?;
     file.write_all(json.as_bytes())
         .map_err(|e| format!("failed to write {path}: {e}"))?;
     Ok(())
@@ -71,6 +78,19 @@ mod tests {
         assert!(contents.contains("schema_version"));
         let parsed: BackupFile = serde_json::from_str(&contents).unwrap();
         assert_eq!(parsed, backup);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_backup_file_creates_owner_only_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("backup.json");
+        write_backup_file(path.to_str().unwrap(), &fixture_backup()).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        write_backup_file(path.to_str().unwrap(), &fixture_backup()).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     #[test]

@@ -13,15 +13,6 @@ pub enum ImportOutcome {
     SuccessWithWarnings(Vec<String>),
 }
 
-impl ImportOutcome {
-    pub fn warnings(&self) -> &[String] {
-        match self {
-            ImportOutcome::Success => &[],
-            ImportOutcome::SuccessWithWarnings(w) => w,
-        }
-    }
-}
-
 /// Parse a backup JSON string and validate the schema version.
 pub fn parse_backup_json(json: &str) -> Result<BackupFile, String> {
     let value: serde_json::Value =
@@ -145,10 +136,8 @@ pub fn read_backup_file(path: &str) -> Result<BackupFile, String> {
 mod tests {
     use super::*;
     use crate::backup::export::export_to_json;
+    use crate::protocol::client::tests::MockPort;
     use crate::protocol::types::DeviceConfig;
-    use std::collections::VecDeque;
-    use std::io::{self, Cursor, Read, Write};
-    use std::time::Duration;
 
     fn fixture_backup() -> BackupFile {
         BackupFile::new(
@@ -273,55 +262,13 @@ mod tests {
         assert_eq!(parsed.config, backup.config);
     }
 
-    /// Mock serial port mirroring the one in `protocol/client.rs` tests.
-    struct MockPort {
-        read_buf: Cursor<Vec<u8>>,
-        write_buf: Vec<u8>,
-        responses: VecDeque<Vec<u8>>,
-    }
-
-    impl MockPort {
-        fn new(responses: Vec<Vec<u8>>) -> Self {
-            let initial = responses.first().cloned().unwrap_or_default();
-            Self {
-                read_buf: Cursor::new(initial),
-                write_buf: Vec::new(),
-                responses: responses.into_iter().skip(1).collect(),
-            }
-        }
-
-        fn write_buf(&self) -> &[u8] {
-            &self.write_buf
-        }
-    }
-
-    impl Read for MockPort {
-        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            let n = self.read_buf.read(buf)?;
-            if n == 0 {
-                if let Some(next) = self.responses.pop_front() {
-                    self.read_buf = Cursor::new(next);
-                    return self.read_buf.read(buf);
-                }
-            }
-            Ok(n)
-        }
-    }
-
-    impl Write for MockPort {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.write_buf.extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl SerialPortOps for MockPort {
-        fn set_timeout(&mut self, _timeout: Duration) -> io::Result<()> {
-            Ok(())
-        }
+    #[test]
+    fn import_outcome_wire_shape_is_snake_case() {
+        assert_eq!(serde_json::to_value(ImportOutcome::Success).unwrap(), serde_json::json!("success"));
+        assert_eq!(
+            serde_json::to_value(ImportOutcome::SuccessWithWarnings(vec!["w".into()])).unwrap(),
+            serde_json::json!({ "success_with_warnings": ["w"] })
+        );
     }
 
     #[test]

@@ -1,14 +1,15 @@
-use crate::backup::import::ImportOutcome;
-use crate::backup::{export as backup_export, import as backup_import, BackupFile};
-use crate::flash::{flash_firmware_with, verify_sha256_bytes, CommandFlashRunner, FlashProgress, FlashRunner};
+use crate::backup::import::{validate_config, ImportOutcome};
+use crate::backup::{export as backup_export, import as backup_import};
 use crate::protocol::{DeviceConfig, LiveData, SerialClient};
 use crate::usb::serial_port::RealSerialPort;
 use crate::usb::{detect_devices, DeviceInfo};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::fs;
+use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 /// Process-wide lock serializing access to serial ports. The OS does not give
 /// us exclusive access to a tty by default, so two concurrent commands opening
@@ -49,14 +50,6 @@ pub async fn detect_devices_cmd() -> Result<Vec<DeviceInfo>, String> {
 }
 
 #[tauri::command]
-pub async fn list_ports() -> Result<Vec<String>, String> {
-    match serialport::available_ports() {
-        Ok(ports) => Ok(ports.into_iter().map(|p| p.port_name).collect()),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-#[tauri::command]
 pub async fn get_config(port_path: String) -> Result<DeviceConfig, String> {
     log::info!("get_config: reading config from {port_path}");
     let r = with_serial(port_path.clone(), |client| {
@@ -72,6 +65,10 @@ pub async fn get_config(port_path: String) -> Result<DeviceConfig, String> {
 #[tauri::command]
 pub async fn set_config(port_path: String, config: DeviceConfig) -> Result<(), String> {
     log::info!("set_config: applying config to {port_path}");
+    if let Err(e) = validate_config(&config) {
+        log::error!("set_config({port_path}) rejected: {e}");
+        return Err(e);
+    }
     let r = with_serial(port_path.clone(), move |client| {
         for (key, val) in config.to_set_commands() {
             client.set(&key, &val).map_err(|e| e.to_string())?;
@@ -163,8 +160,8 @@ pub fn get_firmware_info(_app: tauri::AppHandle) -> Result<FirmwareInfo, String>
 /// Flash firmware to `port`, streaming progress events on `flash://progress`.
 ///
 /// With `firmware_path` = None the bundled, SHA-verified patched image is used.
-/// With Some(path) the user-selected `.bin` is flashed as-is (no SHA gate —
-/// it's their file). Errors clearly if no firmware is available.
+/// With Some(path) the user-selected `.bin` is flashed after an image-format
+/// check (no SHA gate — it's their file). Errors clearly if no firmware is available.
 #[tauri::command]
 pub async fn flash_firmware_cmd(
     port: String,
@@ -177,6 +174,15 @@ pub async fn flash_firmware_cmd(
             if !Path::new(&p).exists() {
                 return Err(format!("firmware file not found: {p}"));
             }
+            let len = std::fs::metadata(&p)
+                .map_err(|e| format!("failed to read firmware {p}: {e}"))?
+                .len();
+            if len > crate::flash::native::APP_PARTITION_BYTES as u64 {
+                return Err(format!(
+                    "firmware file is {len} bytes, larger than the {}-byte app partition",
+                    crate::flash::native::APP_PARTITION_BYTES
+                ));
+            }
             std::fs::read(&p).map_err(|e| format!("failed to read firmware {p}: {e}"))?
         }
         None => {
@@ -187,9 +193,7 @@ pub async fn flash_firmware_cmd(
             FIRMWARE_BIN.to_vec()
         }
     };
-    if data.is_empty() {
-        return Err("firmware file is empty".to_string());
-    }
+    crate::flash::check_app_image(&data)?;
     log::info!("flashing {} bytes to {port}", data.len());
 
     // Flash natively (espflash) off the async runtime; serialize against other
@@ -241,27 +245,6 @@ pub async fn flash_firmware_cmd(
     }
 }
 
-/// Test helper: run flashing with an injected runner and emit progress.
-/// Kept out of the public command surface but exercised by unit tests.
-#[cfg(test)]
-pub(crate) fn run_flash_with_runner<R: FlashRunner>(
-    runner: &mut R,
-    port: &str,
-    binary_path: &str,
-    expected_sha256: &str,
-) -> Result<Option<FlashProgress>, String> {
-    let output_holder: Option<String>;
-    // We can't capture streaming output from the trait without changing it,
-    // so for tests we just call flash_firmware_with and return None on success.
-    match flash_firmware_with(runner, port, binary_path, expected_sha256) {
-        Ok(()) => {
-            output_holder = None;
-            Ok(output_holder.and_then(|o| FlashProgress::parse(&o)))
-        }
-        Err(e) => Err(e),
-    }
-}
-
 /// Export the live device config to a versioned JSON backup file at `save_path`.
 #[tauri::command]
 pub async fn export_config_cmd(
@@ -279,19 +262,30 @@ pub async fn export_config_cmd(
 
 /// Import a backup JSON file and apply it to the device via CFG= commands,
 /// then CFG_SAVE. Returns warnings (e.g. firmware hash mismatch) without
-/// failing the import.
+/// failing the import. A restored pre-flash backup from `temp_backup_path` is
+/// deleted; on failure it is kept and its path is added to the error.
 #[tauri::command]
 pub async fn import_config_cmd(
     port_path: String,
     load_path: String,
+    delete_after_restore: Option<bool>,
     app: tauri::AppHandle,
 ) -> Result<ImportOutcome, String> {
-    let backup: BackupFile = backup_import::read_backup_file(&load_path)?;
+    let backup_dir = flash_backup_dir(&app);
     let firmware_info = get_firmware_info(app)?;
-    with_serial(port_path, move |client| {
-        backup_import::import_config(client, &backup, &firmware_info.sha256)
-    })
-    .await
+    let result = match backup_import::read_backup_file(&load_path) {
+        Ok(backup) => {
+            with_serial(port_path, move |client| {
+                backup_import::import_config(client, &backup, &firmware_info.sha256)
+            })
+            .await
+        }
+        Err(e) => Err(e),
+    };
+    match backup_dir {
+        Ok(dir) => finish_restore(result, &load_path, &dir, delete_after_restore == Some(true)),
+        Err(_) => result,
+    }
 }
 
 /// Open a native "save file" dialog and return the chosen path (or `None` if
@@ -348,15 +342,137 @@ pub async fn pick_firmware_path(app: tauri::AppHandle) -> Result<Option<String>,
     .map_err(|e| format!("dialog task failed: {e}"))
 }
 
-/// A unique, OS-appropriate temp path for the flash wizard's transient backup
-/// (replaces the previous hardcoded, Linux-only `/tmp` path).
+fn verify_sha256_bytes(data: &[u8], expected: &str) -> bool {
+    hex::encode(Sha256::digest(data)).eq_ignore_ascii_case(expected.trim())
+}
+
+fn flash_backup_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map(|d| d.join("flash-backups"))
+        .map_err(|e| format!("no app data directory: {e}"))
+}
+
+/// Fresh random path for the flash wizard's pre-flash backup, in an owner-only app data folder.
 #[tauri::command]
-pub fn temp_backup_path() -> Result<String, String> {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let mut path = std::env::temp_dir();
-    path.push(format!("freematics-backup-{secs}.json"));
-    Ok(path.to_string_lossy().into_owned())
+pub fn temp_backup_path(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = flash_backup_dir(&app)?;
+    new_backup_path(&dir)
+        .map_err(|e| format!("could not prepare backup folder {}: {e}", dir.display()))
+}
+
+fn new_backup_path(dir: &Path) -> std::io::Result<String> {
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    let random = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    Ok(dir
+        .join(format!("freematics-backup-{stamp}-{random:016x}.json"))
+        .to_string_lossy()
+        .into_owned())
+}
+
+// Only files directly inside backup_dir are ever deleted: a backup the user picked must survive.
+fn finish_restore(
+    result: Result<ImportOutcome, String>,
+    load_path: &str,
+    backup_dir: &Path,
+    delete_after_restore: bool,
+) -> Result<ImportOutcome, String> {
+    let is_flash_backup = match (fs::canonicalize(backup_dir), fs::canonicalize(load_path)) {
+        (Ok(dir), Ok(file)) => file.parent() == Some(dir.as_path()),
+        _ => false,
+    };
+    if !delete_after_restore || !is_flash_backup {
+        return result;
+    }
+    match result {
+        Ok(outcome) => {
+            if let Err(e) = fs::remove_file(load_path) {
+                log::warn!("could not delete restored backup {load_path}: {e}");
+            }
+            Ok(outcome)
+        }
+        Err(e) => Err(format!("{e}. Your pre-flash backup is kept at {load_path}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_gate_matches_only_the_expected_digest() {
+        let hello = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
+        assert!(verify_sha256_bytes(b"hello world", hello));
+        assert!(verify_sha256_bytes(b"hello world", &hello.to_uppercase()));
+        assert!(!verify_sha256_bytes(b"hello world!", hello));
+    }
+
+    #[tokio::test]
+    async fn set_config_rejects_invalid_config_before_opening_port() {
+        let mut cfg = DeviceConfig::default();
+        cfg.tow_speed = 999;
+        let err = set_config("/nonexistent/tty".into(), cfg).await.unwrap_err();
+        assert!(err.contains("tow_speed"), "{err}");
+    }
+
+    #[test]
+    fn backup_paths_are_random_and_inside_an_owner_only_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("flash-backups");
+        let a = new_backup_path(&dir).unwrap();
+        let b = new_backup_path(&dir).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(Path::new(&a).parent(), Some(dir.as_path()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+    }
+
+    #[test]
+    fn restored_flash_backup_is_deleted_but_user_files_are_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("flash-backups");
+        let flash = new_backup_path(&dir).unwrap();
+        let user = tmp.path().join("mine.json");
+        fs::write(&flash, "{}").unwrap();
+        fs::write(&user, "{}").unwrap();
+        assert_eq!(finish_restore(Ok(ImportOutcome::Success), &flash, &dir, true), Ok(ImportOutcome::Success));
+        assert!(!Path::new(&flash).exists());
+        let via_dotdot = dir.join("..").join("mine.json");
+        for p in [user.to_str().unwrap(), via_dotdot.to_str().unwrap()] {
+            assert!(finish_restore(Ok(ImportOutcome::Success), p, &dir, true).is_ok());
+            assert!(user.exists(), "{p}");
+        }
+    }
+
+    #[test]
+    fn manual_import_never_deletes_a_file_in_the_backup_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("flash-backups");
+        let flash = new_backup_path(&dir).unwrap();
+        fs::write(&flash, "{}").unwrap();
+        assert!(finish_restore(Ok(ImportOutcome::Success), &flash, &dir, false).is_ok());
+        assert!(Path::new(&flash).exists());
+        let err = finish_restore(Err("boom".into()), &flash, &dir, false).unwrap_err();
+        assert_eq!(err, "boom");
+    }
+
+    #[test]
+    fn failed_restore_keeps_the_flash_backup_and_names_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("flash-backups");
+        let flash = new_backup_path(&dir).unwrap();
+        fs::write(&flash, "{}").unwrap();
+        let err = finish_restore(Err("no response from device".into()), &flash, &dir, true).unwrap_err();
+        assert!(err.contains("no response from device") && err.contains(&flash), "{err}");
+        assert!(Path::new(&flash).exists());
+    }
 }
