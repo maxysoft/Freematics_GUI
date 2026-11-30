@@ -4,7 +4,7 @@ services:
     image: freematics-config-manager-dev
     volumes:
       - .:/workspace
-      - cargo-cache:/usr/local/cargo
+      - cargo-cache:/root/.cargo/registry
       - target-cache:/workspace/src-tauri/target
     working_dir: /workspace
     command: sleep infinity
@@ -17,7 +17,6 @@ services:
     volumes:
       - ./firmware:/firmware
       - firmware-pio-core:/pio-core
-      - firmware-pio-work:/pio-work
     working_dir: /firmware
     command: sleep infinity
     stdin_open: true
@@ -27,4 +26,3 @@ volumes:
   cargo-cache:
   target-cache:
   firmware-pio-core:
-  firmware-pio-work:

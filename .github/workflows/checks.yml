@@ -25,3 +25,7 @@ jobs:
       - name: Scan lockfiles
         # v2.7.1
         run: docker run --rm -v "$PWD:/src" -w /src ghcr.io/google/osv-scanner@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde scan --config=osv-scanner.toml --lockfile=package-lock.json --lockfile=src-tauri/Cargo.lock
+
+  test:
+    if: github.ref != 'refs/heads/release'
+    uses: ./.github/workflows/test.yml
