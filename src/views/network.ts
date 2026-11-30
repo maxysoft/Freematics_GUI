@@ -38,7 +38,9 @@ const validators: Partial<Record<keyof DeviceConfig, Validator>> = {
 export function createNetworkView(
   portPath: string,
   config: DeviceConfig,
-  onApplied?: (cfg: DeviceConfig) => void
+  onApplied?: (cfg: DeviceConfig) => void,
+  latest?: () => DeviceConfig,
+  blocked?: () => string | null
 ): FormView {
   return createFormView({
     portPath,
@@ -46,6 +48,8 @@ export function createNetworkView(
     title: "Network",
     validators,
     onApplied,
+    latest,
+    blocked,
     fields: [
       { name: "cell_apn", label: "Cellular APN", type: "text", help: "Carrier APN, e.g. internet", desc: "Access Point Name for the cellular/SIM data connection. Provided by your mobile carrier (e.g. 'internet'). Required for uploading over the cellular modem." },
       { name: "apn_username", label: "APN Username", type: "text", desc: "Username for the APN, only if your carrier requires authentication. Usually left blank." },

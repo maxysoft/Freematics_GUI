@@ -3,7 +3,7 @@
 // low_battery_cutoff_voltage.
 // Validation: host non-empty, port 0-65535, alarm voltage above cut-off voltage.
 
-import type { DeviceConfig, ServerProtocol } from "../lib/tauri";
+import type { DeviceConfig } from "../lib/tauri";
 import { createFormView, type FormView, type Validator } from "./form-shared";
 
 const PROTOCOL_OPTIONS: Array<[string, string]> = [
@@ -52,7 +52,9 @@ const validators: Partial<Record<keyof DeviceConfig, Validator>> = {
 export function createServerView(
   portPath: string,
   config: DeviceConfig,
-  onApplied?: (cfg: DeviceConfig) => void
+  onApplied?: (cfg: DeviceConfig) => void,
+  latest?: () => DeviceConfig,
+  blocked?: () => string | null
 ): FormView {
   return createFormView({
     portPath,
@@ -60,6 +62,8 @@ export function createServerView(
     title: "Server",
     validators,
     onApplied,
+    latest,
+    blocked,
     fields: [
       { name: "server_host", label: "Server Host", type: "text", placeholder: "telemetry.example.com", desc: "Hostname or IP of the telemetry server the device uploads to (e.g. hub.freematics.com or your own server). Applied on the next device restart." },
       { name: "server_port", label: "Server Port", type: "number", min: 0, max: 65535, step: 1, desc: "Network port on the telemetry server. Freematics Hub uses 8081 (UDP); HTTPS typically 443. Leave 0 for the protocol default. Applied on restart." },
@@ -77,8 +81,4 @@ export function createServerView(
       { name: "low_battery_cutoff_voltage", label: "Heartbeat cut-off (mV)", type: "number", min: 0, max: 30000, step: 100, help: "Millivolts — e.g. 11800 = 11.8 V", desc: "While parked, skips the heartbeat (the modem stays off) when the battery is below this voltage, to protect the car battery. Resumes by itself when the voltage recovers. 11800 = 11.8 V. 0 disables. Keep it below the low-battery alarm voltage. Applied on restart." },
     ],
   });
-}
-
-export function protocolLabel(p: ServerProtocol): string {
-  return PROTOCOL_OPTIONS.find(([v]) => v === p)?.[1] ?? p;
 }

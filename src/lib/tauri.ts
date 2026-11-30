@@ -75,16 +75,11 @@ export interface FirmwareInfo {
   built_from_commit: string;
 }
 
-export type ImportOutcome =
-  | { Success: true }
-  | { SuccessWithWarnings: string[] };
+// Rust serde snake_case enum: a unit variant arrives as a bare string.
+export type ImportOutcome = "success" | { success_with_warnings: string[] };
 
-/** Normalize the ImportOutcome enum into a warnings list. */
 export function importWarnings(outcome: ImportOutcome): string[] {
-  if ("SuccessWithWarnings" in outcome) {
-    return outcome.SuccessWithWarnings;
-  }
-  return [];
+  return typeof outcome === "object" ? outcome.success_with_warnings : [];
 }
 
 interface TauriGlobal {
@@ -140,10 +135,6 @@ export function detectDevices(): Promise<DeviceInfo[]> {
   return invoke<DeviceInfo[]>("detect_devices_cmd");
 }
 
-export function listPorts(): Promise<string[]> {
-  return invoke<string[]>("list_ports");
-}
-
 export function getConfig(portPath: string): Promise<DeviceConfig> {
   return invoke<DeviceConfig>("get_config", { portPath });
 }
@@ -196,13 +187,23 @@ export function hasTauri(): boolean {
   return !!w.__TAURI__;
 }
 
+/** Invoke when the bridge is present, else null so callers can use a browser fallback. */
+export function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> | null {
+  return hasTauri() ? invoke<T>(cmd, args) : null;
+}
+
 export function exportConfig(portPath: string, savePath: string): Promise<void> {
   return invoke<void>("export_config_cmd", { portPath, savePath });
 }
 
 export function importConfig(
   portPath: string,
-  loadPath: string
+  loadPath: string,
+  deleteAfterRestore?: boolean
 ): Promise<ImportOutcome> {
-  return invoke<ImportOutcome>("import_config_cmd", { portPath, loadPath });
+  return invoke<ImportOutcome>("import_config_cmd", {
+    portPath,
+    loadPath,
+    ...(deleteAfterRestore ? { deleteAfterRestore: true } : {}),
+  });
 }

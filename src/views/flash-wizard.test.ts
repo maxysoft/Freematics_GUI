@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import "../components/gauge";
 import "../components/form-field";
 
-vi.mock("../lib/tauri", () => ({
+vi.mock("../lib/tauri", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/tauri")>()),
   exportConfig: vi.fn(),
   importConfig: vi.fn(),
   flashFirmware: vi.fn(),
@@ -27,6 +28,8 @@ const mockedExport = exportConfig as ReturnType<typeof vi.fn>;
 const mockedImport = importConfig as ReturnType<typeof vi.fn>;
 const mockedFlash = flashFirmware as ReturnType<typeof vi.fn>;
 const mockedListen = listenFlashProgress as ReturnType<typeof vi.fn>;
+let resolveFlash: () => void;
+let rejectFlash: (e: Error) => void;
 
 function flush(): Promise<void> {
   return new Promise((r) => setTimeout(r, 0));
@@ -50,10 +53,16 @@ describe("flash wizard", () => {
     mockedFlash.mockReset();
     mockedListen.mockReset();
     mockedExport.mockResolvedValue(undefined);
-    mockedImport.mockResolvedValue({ Success: true });
+    mockedImport.mockResolvedValue("success");
     // flashFirmware stays pending so the wizard remains on the flash step
-    // until a progress event at 100% drives it forward.
-    mockedFlash.mockImplementation(() => new Promise(() => {}));
+    // until the test resolves or rejects it.
+    mockedFlash.mockImplementation(
+      () =>
+        new Promise<void>((res, rej) => {
+          resolveFlash = () => res();
+          rejectFlash = rej;
+        })
+    );
     // Capture the progress callback so tests can drive it manually.
     mockedListen.mockImplementation((cb: (p: { percentage: number; stage: string }) => void) => {
       (mockedListen as unknown as { _cb: typeof cb })._cb = cb;
@@ -163,13 +172,11 @@ describe("flash wizard", () => {
     clickNext(view); // -> step 2 flash
     await flush();
     await flush();
-    // Drive progress to 100% to auto-advance to restore.
-    const cb = (mockedListen as unknown as { _cb: (p: { percentage: number; stage: string }) => void })._cb;
-    cb({ percentage: 100, stage: "done" });
+    resolveFlash();
     await flush();
     await flush();
     await flush();
-    expect(mockedImport).toHaveBeenCalledWith("/dev/ttyUSB0", "/tmp/bk.json");
+    expect(mockedImport).toHaveBeenCalledWith("/dev/ttyUSB0", "/tmp/bk.json", true);
     expect(view.el.textContent).toContain("Restore complete");
   });
 
@@ -191,8 +198,7 @@ describe("flash wizard", () => {
     clickNext(view);
     await flush();
     await flush();
-    const cb = (mockedListen as unknown as { _cb: (p: { percentage: number; stage: string }) => void })._cb;
-    cb({ percentage: 100, stage: "done" });
+    resolveFlash();
     await flush();
     await flush();
     await flush();
@@ -227,9 +233,7 @@ describe("flash wizard", () => {
     await flush();
     await flush();
 
-    // Drive flash to 100% to advance to the restore step.
-    const cb = (mockedListen as unknown as { _cb: (p: { percentage: number; stage: string }) => void })._cb;
-    cb({ percentage: 100, stage: "done" });
+    resolveFlash();
     await flush();
     await flush();
     await flush();
@@ -282,8 +286,7 @@ describe("flash wizard", () => {
     clickNext(view); // -> step 2 flash
     await flush();
     await flush();
-    const cb = (mockedListen as unknown as { _cb: (p: { percentage: number; stage: string }) => void })._cb;
-    cb({ percentage: 100, stage: "done" }); // -> step 3 restore (rejects)
+    resolveFlash(); // -> step 3 restore (rejects)
     await flush();
     await flush();
     await flush();
@@ -294,6 +297,61 @@ describe("flash wizard", () => {
     expect(done.disabled).toBe(false);
     done.dispatchEvent(new Event("click"));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("progress 100% alone does not start restore before the flash finishes", async () => {
+    const view = createFlashWizardView({
+      portPath: "/dev/ttyUSB0",
+      backupPath: "/tmp/bk.json",
+      onClose: () => {},
+    });
+    document.body.appendChild(view.el);
+    setChecked(view, true);
+    clickNext(view); // -> step 1 backup
+    await flush();
+    await flush();
+    await flush();
+    clickNext(view); // -> step 2 flash
+    await flush();
+    const cb = (mockedListen as unknown as { _cb: (p: { percentage: number; stage: string }) => void })._cb;
+    cb({ percentage: 100, stage: "writing" });
+    await flush();
+    expect(mockedImport).not.toHaveBeenCalled();
+    expect(view.el.querySelector(".wizard-flash")).not.toBeNull();
+    resolveFlash();
+    await flush();
+    await flush();
+    expect(mockedImport).toHaveBeenCalledWith("/dev/ttyUSB0", "/tmp/bk.json", true);
+  });
+
+  it("flash failure offers Retry and an enabled Cancel (no dead-end)", async () => {
+    const onClose = vi.fn();
+    const view = createFlashWizardView({
+      portPath: "/dev/ttyUSB0",
+      skipBackup: true,
+      onClose,
+    });
+    document.body.appendChild(view.el);
+    setChecked(view, true);
+    clickNext(view); // skipBackup -> step 2 flash
+    await flush();
+    rejectFlash(new Error("port busy"));
+    await flush();
+    await flush();
+    expect(view.el.textContent).toContain("Flash failed");
+    const retry = view.el.querySelector("#wizard-retry-flash") as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    retry.dispatchEvent(new Event("click"));
+    await flush();
+    expect(mockedFlash).toHaveBeenCalledTimes(2);
+    rejectFlash(new Error("port busy"));
+    await flush();
+    await flush();
+    const cancel = view.el.querySelector("#wizard-cancel") as HTMLButtonElement;
+    expect(cancel.disabled).toBe(false);
+    cancel.dispatchEvent(new Event("click"));
+    expect(onClose).toHaveBeenCalled();
+    expect(mockedImport).not.toHaveBeenCalled();
   });
 
   it("cancel on step 1 closes wizard", () => {

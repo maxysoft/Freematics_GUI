@@ -5,6 +5,7 @@ import "./styles.css";
 import "./components/gauge";
 import "./components/form-field";
 import { appState } from "./lib/state";
+import { escapeText } from "./lib/html";
 import { getConfig } from "./lib/tauri";
 import { createConnectView, connectAndLoadConfig, type ConnectView } from "./views/connect";
 import { createDashboardView, type DashboardView } from "./views/dashboard";
@@ -56,7 +57,7 @@ function render(): DashboardView | null {
     const port = appState.currentPort;
     const config = appState.currentConfig;
     if (port && config) {
-      dashboardView = createDashboardView({
+      dashboardView ??= createDashboardView({
         portPath: port,
         config,
         // Quiet update: the form views already show the applied values; the
@@ -113,7 +114,8 @@ async function refreshConfigAfterRestore(): Promise<void> {
   if (!port) return;
   try {
     const cfg = await getConfig(port);
-    appState.setConfig(cfg);
+    appState.setConfigQuiet(cfg);
+    dashboardView?.refreshConfig(cfg);
   } catch {
     /* ignore — config refresh best-effort */
   }
@@ -138,7 +140,8 @@ appState.onChange(() => {
     connectView.unmount();
     connectView = null;
   }
-  if (dashboardView) {
+  // Kept across wizard open/cancel so unsaved tab edits survive.
+  if (dashboardView && appState.currentView !== "dashboard") {
     dashboardView.unmount();
     dashboardView = null;
   }
@@ -152,10 +155,3 @@ appState.onChange(() => {
 
 render();
 
-function escapeText(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-export function greet(): string {
-  return "hello";
-}

@@ -3,11 +3,9 @@
 // Attributes: label, value, min (default 0), max (default 100), unit, precision.
 // Renders role="meter" with aria-valuenow/min/max/text. Updates on attribute change.
 
-const PRECISION_DEFAULT = 0;
+import { escapeText } from "../lib/html";
 
-function escapeText(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+const PRECISION_DEFAULT = 0;
 
 function clamp(v: number, lo: number, hi: number): number {
   if (Number.isNaN(v)) return lo;

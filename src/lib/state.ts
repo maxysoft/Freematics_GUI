@@ -1,48 +1,22 @@
 // Minimal observable app state store. No framework.
 //
-// Holds the active port, connection flag, current config snapshot, and the
-// latest live-data sample. Views subscribe via `onChange` and read the
-// current snapshot via the getters.
+// Holds the active port, connection flag, current config snapshot and flash
+// wizard state. Views subscribe via `onChange` and read the getters.
 
-import type { DeviceConfig, LiveData } from "./tauri";
-
-export interface StateSnapshot {
-  portPath: string | null;
-  connected: boolean;
-  config: DeviceConfig | null;
-  liveData: LiveData | null;
-  view: AppView;
-  flashWizardOpen: boolean;
-  backupPath: string | null;
-}
+import type { DeviceConfig } from "./tauri";
 
 export type AppView = "connect" | "dashboard";
-export type DashboardTab = "live" | "network" | "server" | "hardware" | "backup";
 
-export type StateListener = (snapshot: StateSnapshot) => void;
+export type StateListener = () => void;
 
 export class AppState {
   private portPath: string | null = null;
   private connected = false;
   private config: DeviceConfig | null = null;
-  private liveData: LiveData | null = null;
   private view: AppView = "connect";
-  private tab: DashboardTab = "live";
   private flashWizardOpen = false;
   private backupPath: string | null = null;
   private listeners = new Set<StateListener>();
-
-  get snapshot(): StateSnapshot {
-    return {
-      portPath: this.portPath,
-      connected: this.connected,
-      config: this.config,
-      liveData: this.liveData,
-      view: this.view,
-      flashWizardOpen: this.flashWizardOpen,
-      backupPath: this.backupPath,
-    };
-  }
 
   get currentPort(): string | null {
     return this.portPath;
@@ -56,16 +30,8 @@ export class AppState {
     return this.config;
   }
 
-  get currentLiveData(): LiveData | null {
-    return this.liveData;
-  }
-
   get currentView(): AppView {
     return this.view;
-  }
-
-  get currentTab(): DashboardTab {
-    return this.tab;
   }
 
   get isFlashWizardOpen(): boolean {
@@ -86,7 +52,6 @@ export class AppState {
     this.connected = true;
     this.config = config;
     this.view = "dashboard";
-    this.tab = "live";
     this.firmwareVersion = undefined;
     this.emit();
   }
@@ -95,23 +60,16 @@ export class AppState {
     this.portPath = null;
     this.connected = false;
     this.config = null;
-    this.liveData = null;
     this.view = "connect";
     this.firmwareVersion = undefined;
     this.emit();
   }
 
-  setConfig(config: DeviceConfig): void {
-    this.config = config;
-    this.emit();
-  }
-
   /**
-   * Update the config snapshot WITHOUT notifying listeners. Used by the form
-   * Apply path: the emitting variant triggers main.ts's full view rebuild,
-   * which destroys the just-revealed "Restart device now" button and status
-   * one frame after Apply. The form views already hold the applied values, so
-   * no re-render is needed — only the stored snapshot must stay current.
+   * Update the config snapshot WITHOUT notifying listeners. Any emit makes
+   * main.ts re-render the shell, which destroys the just-revealed "Restart
+   * device now" button and status one frame after Apply. The dashboard already
+   * holds the applied values, so only the stored snapshot must stay current.
    */
   setConfigQuiet(config: DeviceConfig): void {
     this.config = config;
@@ -127,21 +85,6 @@ export class AppState {
 
   /** Per-connection FW_VER cache: undefined = not fetched, null = firmware too old. */
   firmwareVersion: string | null | undefined = undefined;
-
-  setLiveData(data: LiveData): void {
-    this.liveData = data;
-    this.emit();
-  }
-
-  setView(view: AppView): void {
-    this.view = view;
-    this.emit();
-  }
-
-  setTab(tab: DashboardTab): void {
-    this.tab = tab;
-    this.emit();
-  }
 
   openFlashWizard(backupPath: string | null = null): void {
     this.flashWizardOpen = true;
@@ -169,8 +112,7 @@ export class AppState {
   }
 
   private emit(): void {
-    const snap = this.snapshot;
-    for (const l of this.listeners) l(snap);
+    for (const l of this.listeners) l();
   }
 }
 

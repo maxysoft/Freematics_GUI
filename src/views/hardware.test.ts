@@ -179,4 +179,22 @@ describe("hardware view number coercion", () => {
     const applied = mockedSetConfig.mock.calls[0][1] as DeviceConfig;
     expect(applied.max_obd_errors).toBe(7);
   });
+
+  it("cool-down temp range matches Rust validate_config (-40..150 °C)", async () => {
+    const submit = async (v: string) => {
+      const view = createHardwareView("/dev/ttyUSB0", sampleConfig(), () => {});
+      document.body.appendChild(view.el);
+      emitFieldChange(view.el, "cooling_down_temp", v);
+      (view.el.querySelector("#cfg-form") as HTMLFormElement).dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true })
+      );
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    await submit("151");
+    await submit("-41");
+    expect(mockedSetConfig).not.toHaveBeenCalled();
+    await submit("-40");
+    await submit("150");
+    expect(mockedSetConfig).toHaveBeenCalledTimes(2);
+  });
 });

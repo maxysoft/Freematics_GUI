@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   detectDevices,
-  listPorts,
   getConfig,
   setConfig,
   getLiveData,
@@ -40,13 +39,6 @@ describe("tauri wrappers", () => {
     setTauri(invoke);
     await detectDevices();
     expect(invoke).toHaveBeenCalledWith("detect_devices_cmd", undefined);
-  });
-
-  it("listPorts calls list_ports", async () => {
-    const invoke = vi.fn(async () => ["/dev/ttyUSB0"]);
-    setTauri(invoke);
-    await listPorts();
-    expect(invoke).toHaveBeenCalledWith("list_ports", undefined);
   });
 
   it("getConfig passes portPath", async () => {
@@ -102,7 +94,7 @@ describe("tauri wrappers", () => {
   });
 
   it("importConfig passes portPath + loadPath", async () => {
-    const invoke = vi.fn(async () => ({ Success: true }));
+    const invoke = vi.fn(async () => "success");
     setTauri(invoke);
     await importConfig("/dev/ttyUSB0", "/tmp/backup.json");
     expect(invoke).toHaveBeenCalledWith("import_config_cmd", {
@@ -111,15 +103,24 @@ describe("tauri wrappers", () => {
     });
   });
 
-  it("importWarnings returns [] for Success", () => {
-    const outcome: ImportOutcome = { Success: true };
+  it("importConfig sends deleteAfterRestore only when asked", async () => {
+    const invoke = vi.fn(async () => "success");
+    setTauri(invoke);
+    await importConfig("/dev/ttyUSB0", "/tmp/backup.json", true);
+    expect(invoke).toHaveBeenCalledWith("import_config_cmd", {
+      portPath: "/dev/ttyUSB0",
+      loadPath: "/tmp/backup.json",
+      deleteAfterRestore: true,
+    });
+  });
+
+  it("importWarnings returns [] for the bare \"success\" wire value", () => {
+    const outcome = JSON.parse('"success"') as ImportOutcome;
     expect(importWarnings(outcome)).toEqual([]);
   });
 
-  it("importWarnings returns list for SuccessWithWarnings", () => {
-    const outcome: ImportOutcome = {
-      SuccessWithWarnings: ["hash mismatch"],
-    };
+  it("importWarnings returns the list for success_with_warnings", () => {
+    const outcome = JSON.parse('{"success_with_warnings":["hash mismatch"]}') as ImportOutcome;
     expect(importWarnings(outcome)).toEqual(["hash mismatch"]);
   });
 

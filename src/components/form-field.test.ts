@@ -103,4 +103,19 @@ describe("fm-field", () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
     expect(detail).toEqual({ name: "ssid", value: "NewSSID" });
   });
+
+  it("keeps the typed value when another attribute re-renders it (no snap-back)", () => {
+    const f = document.createElement("fm-field");
+    f.setAttribute("name", "ssid");
+    f.setAttribute("label", "SSID");
+    f.setAttribute("value", "Old");
+    document.body.appendChild(f);
+    const input = f.querySelector("input") as HTMLInputElement;
+    input.value = "Typed";
+    input.dispatchEvent(new Event("change"));
+    f.setAttribute("error", "");
+    expect((f.querySelector("input") as HTMLInputElement).value).toBe("Typed");
+    f.setAttribute("value", "Fresh");
+    expect((f.querySelector("input") as HTMLInputElement).value).toBe("Fresh");
+  });
 });
