@@ -82,7 +82,7 @@ Device behaviour and sensor toggles:
 - **Tow alarm speed (km/h)** — GPS speed that counts as moving for the tow alarm. `0` = use only the accelerometer. Applied on restart.
 - **Tow alarm delay (s)** — raises a tow alarm when the car keeps moving (GPS speed or accelerometer motion) for this many seconds while the ECU does not answer and the battery is at or below the jump-start voltage. With OBD off only the voltage counts, so set the jump-start voltage below your car's charging voltage. `0` disables. Applied on restart.
 - **Report fault codes** — reads the engine fault codes (DTCs) once when the engine starts and once at the first engine stop while the ECU still answers, and sends them to the server (Traccar attribute `dtcs`). Needs OBD. Applied on restart.
-- **Cooling-down temp** — engine temperature threshold for cooldown logic.
+- **Cooling-down temp** — engine temperature threshold for cooldown logic, -40 to 150 °C.
 - **GNSS always-on / reset timeout / max OBD errors / board has PSRAM** — advanced flags.
 
 ## Backup & restore
@@ -95,7 +95,7 @@ Use the **Backup** tab to save the entire device configuration to a JSON file, o
 2. Click **Export config**.
 3. Choose where to save the `.json` file.
 
-The backup file includes every config parameter **and** the SHA256 of the firmware currently on the device, so you can tell later whether the firmware has changed.
+The backup file includes every config parameter **and** the SHA256 of the firmware currently on the device, so you can tell later whether the firmware has changed. It holds the Wi-Fi, APN and SIM PIN secrets in plain text; on Linux and macOS the app creates it readable only by you (mode 0600).
 
 ### Import (restore)
 
@@ -103,7 +103,7 @@ The backup file includes every config parameter **and** the SHA256 of the firmwa
 2. Click **Import config**.
 3. Choose a previously exported `.json` file.
 
-The app applies each parameter with `CFG=` commands and then runs `CFG_SAVE`. If the firmware SHA256 in the backup doesn't match the device's current firmware, you'll see a warning — the import still proceeds, but you may want to reflash first.
+The app applies each parameter with `CFG=` commands, runs `CFG_SAVE`, then reads the config back so every tab shows the imported values. If the firmware SHA256 in the backup doesn't match the device's current firmware, you'll see a warning — the import still proceeds, but you may want to reflash first.
 
 ## Flashing firmware
 
@@ -117,7 +117,13 @@ The **Flash** tab reflashes the device with the patched `telelogger` firmware th
 4. Wait for the progress bar to reach 100%. The device reboots automatically when done.
 5. Reconnect on the **Connect** tab and verify with **Detect device**.
 
-> The firmware binary is bundled inside the app (no download needed). Flashing uses `esptool` under the hood over the same USB serial port.
+> The firmware binary is bundled inside the app (no download needed). Flashing uses the built-in espflash flasher over the same USB serial port and reads the flash back to verify it.
+
+> A custom `.bin` must be an ESP32 app image of at most 3 MB; the app refuses anything else before touching the device.
+
+> Before flashing, the app saves the device config to a backup file in its own data folder (`flash-backups`, readable only by you). After a successful restore the file is deleted. If the restore fails, the file is kept and the error shows its path, so you can import it later from the **Backup** tab.
+
+> If flashing fails, use **Retry** or **Cancel**; the restore step runs only after flashing succeeds.
 
 > Do not unplug the device or close the app while flashing is in progress.
 

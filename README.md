@@ -23,7 +23,7 @@ Built with [Tauri 2](https://tauri.app/) (Rust backend + vanilla TypeScript fron
 | Layer        | Technology                                            |
 | ------------ | ----------------------------------------------------- |
 | Desktop shell| Tauri 2                                               |
-| Backend      | Rust (`serialport`, `nusb`, `tokio`, `serde`)         |
+| Backend      | Rust (`serialport`, `espflash`, `tokio`, `serde`)     |
 | Frontend     | Vanilla TypeScript + Vite (no UI framework)           |
 | Firmware     | ESP32 / PlatformIO (patched Freematics `telelogger`)  |
 | Build/CI     | Docker (dev), GitHub Actions (release + firmware)     |
@@ -41,7 +41,7 @@ Built with [Tauri 2](https://tauri.app/) (Rust backend + vanilla TypeScript fron
 │   │   ├── commands.rs      # Tauri command handlers
 │   │   ├── usb/             # CH341 detection + serial port
 │   │   ├── protocol/        # AT-style serial protocol client + config types
-│   │   ├── flash/           # native espflash flasher (native.rs); esptool.rs is legacy
+│   │   ├── flash/           # native espflash flasher (native.rs) + app image check
 │   │   └── backup/          # JSON export/import
 │   ├── tests/               # project_layout + e2e smoke tests
 │   └── tauri.conf.json      # portable bundle config (resources = firmware/dist)
