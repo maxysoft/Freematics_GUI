@@ -27,21 +27,32 @@ __attribute__((weak)) void fcmPrepareRestart() {}
 #define FCM_CONFIG_WINDOW_MS 8000UL
 #endif
 
-volatile unsigned long fcmConfigUntil = 0;
+struct FcmWindow {
+    bool set;
+    uint32_t start;
+};
+
+static FcmWindow fcmConfigWin = {false, 0};
+static FcmWindow fcmAwakeWin = {false, 0};
+
+static void fcmWindowOpen(FcmWindow& w) {
+    w.start = millis();
+    w.set = true;
+}
+
+// Elapsed-since-start is wrap-safe; the flag is cleared on expiry so the window
+// cannot reopen when millis() wraps past start again 49.7 days later.
+static bool fcmWindowActive(FcmWindow& w, uint32_t ms) {
+    if ((uint32_t)(millis() - w.start) >= ms) w.set = false;
+    return w.set;
+}
 
 static inline void fcmTouchConfig() {
-#ifdef ARDUINO
-    fcmConfigUntil = millis() + FCM_CONFIG_WINDOW_MS;
-#endif
+    fcmWindowOpen(fcmConfigWin);
 }
 
 bool fcmInConfig() {
-#ifdef ARDUINO
-    // Signed difference is wraparound-safe across millis() overflow.
-    return (long)(fcmConfigUntil - millis()) > 0;
-#else
-    return false;
-#endif
+    return fcmWindowActive(fcmConfigWin, FCM_CONFIG_WINDOW_MS);
 }
 
 // Keep-awake window: ANY serial command (config OR live query) means a host is
@@ -53,14 +64,8 @@ bool fcmInConfig() {
 #define FCM_AWAKE_WINDOW_MS 60000UL
 #endif
 
-volatile unsigned long fcmAwakeUntil = 0;
-
 bool fcmAwake() {
-#ifdef ARDUINO
-    return (long)(fcmAwakeUntil - millis()) > 0;
-#else
-    return false;
-#endif
+    return fcmWindowActive(fcmAwakeWin, FCM_AWAKE_WINDOW_MS);
 }
 
 // Dispatch a single received command line (terminated by \r or \n upstream).
@@ -71,10 +76,8 @@ static void handleCommandLine(Config& cfg, String line) {
     line.trim();
     if (line.length() == 0) return;
 
-#ifdef ARDUINO
     // A command arrived -> a host is connected -> keep the device awake.
-    fcmAwakeUntil = millis() + FCM_AWAKE_WINDOW_MS;
-#endif
+    fcmWindowOpen(fcmAwakeWin);
 
     String up = line;
     up.toUpperCase();

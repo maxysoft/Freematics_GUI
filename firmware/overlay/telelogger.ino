@@ -1292,6 +1292,8 @@ void telemetry(void* inst)
       }
 
     }
+    // FCM patch: neither STANDBY nor WORKING (app connected, parked): yield instead of spinning.
+    if (!state.check(STATE_WORKING)) delay(50);
   }
 }
 
