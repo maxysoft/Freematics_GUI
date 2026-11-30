@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.3.1-beta] - 2026-11-30
+App 1.3.1-beta bundles firmware 1.5.1-beta. Fixes from audit round 5.
+### Fixed
+- Firmware: after about 25 days of uptime the device no longer gets stuck as if the app were connected. Before, a car parked that long stopped tracking and the low-battery cut-off froze. The config and keep-awake windows now survive the `millis()` wrap, with host tests.
+- Firmware: the telemetry task no longer busy-spins while the app is connected and the car is parked.
+- Apply on one tab no longer reverts changes applied on another tab, and unsaved edits on a tab are never sent by another tab's Apply.
+- After a backup import, every tab shows the imported values. Apply is blocked until the device config has been read back, so a quick Apply cannot undo the import.
+- A clean backup import no longer shows "Import failed", and import warnings are shown again.
+- Reading the device config requires a complete dump (first and last key plus `OK`). Partial replies, boot chatter, a stray `OK` or a garbled command are retried instead of loading defaults, and a reply line without newline can no longer hang the serial port.
+- The app validates every setting before writing it to the device, and the cool-down temperature field accepts -40 to 150 °C, as the backend does.
+- Opening and cancelling the flash wizard keeps unsaved tab edits.
+- A failed flash offers Retry and Cancel. The config restore starts only after flashing succeeds.
+- Form fields no longer snap back to the old value after Apply.
+- RSSI 0 (no reading) shows as no signal, not a full bar.
+- Flashing verifies the written image. A custom `.bin` must be an ESP32 app image that fits the 3 MB app partition.
+- The pre-flash config backup (holds Wi-Fi, APN and SIM PIN secrets) now goes to a random file in an owner-only app data folder. It is deleted after a successful restore and kept, with its path in the error, if the restore fails. Exported backups are written readable only by the owner (0600), also when overwriting an existing file.
+- Device detection lists every CH340/CH341 port, not only the first.
+- `scripts/test.sh`, `firmware/build.sh` and CI fail when a test fails to compile or run.
+### Changed
+- CI: a test workflow runs vitest, `tsc`, `cargo test` and the firmware host tests on push and pull request, and gates the release. The release workflow builds the firmware once and commits it only when firmware sources changed.
+- Removed dead code: legacy `esptool` flasher, unused serial helpers and commands, the `nusb` dependency, unused scripts and TypeScript helpers.
+
 ## [1.3.0-beta] - 2026-11-30
 App 1.3.0-beta bundles firmware 1.5.0-beta.
 ### Added
