@@ -14,6 +14,12 @@ public:
     virtual void log(uint16_t pid, uint32_t values[], uint8_t count);
     virtual void log(uint16_t pid, int32_t values[], uint8_t count);
     virtual void log(uint16_t pid, float values[], uint8_t count, const char* fmt = "%f");
+    void log(uint16_t pid, const char* text, uint8_t len)
+    {
+        char buf[64];
+        int n = snprintf(buf, sizeof(buf), "%X%c%.*s", pid, m_delimiter, (int)len, text);
+        dispatch(buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
+    }
     virtual void timestamp(uint32_t ts);
     virtual void purge() { m_samples = 0; }
     virtual uint16_t samples() { return m_samples; }

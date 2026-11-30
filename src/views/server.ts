@@ -1,8 +1,9 @@
 // Server config form: server_host, server_port, server_protocol (select),
-// server_path, server_sync_interval, ping_back_interval.
-// Validation: host non-empty, port 0-65535.
+// server_path, server_sync_interval, ping_back_interval, low_battery_alarm_voltage,
+// low_battery_cutoff_voltage.
+// Validation: host non-empty, port 0-65535, alarm voltage above cut-off voltage.
 
-import type { DeviceConfig, ServerProtocol } from "../lib/tauri";
+import type { DeviceConfig } from "../lib/tauri";
 import { createFormView, type FormView, type Validator } from "./form-shared";
 
 const PROTOCOL_OPTIONS: Array<[string, string]> = [
@@ -34,12 +35,26 @@ const validators: Partial<Record<keyof DeviceConfig, Validator>> = {
     if (!Number.isInteger(n) || n < 0 || n > 32767) return "0-32767 seconds";
     return null;
   },
+  low_battery_alarm_voltage: (v, cfg) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 30000) return "0-30000 mV";
+    const cut = Number(cfg.low_battery_cutoff_voltage);
+    if (n > 0 && cut > 0 && n <= cut) return "Must be above the cut-off voltage, or parked heartbeats never carry the alarm";
+    return null;
+  },
+  low_battery_cutoff_voltage: (v) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 30000) return "0-30000 mV";
+    return null;
+  },
 };
 
 export function createServerView(
   portPath: string,
   config: DeviceConfig,
-  onApplied?: (cfg: DeviceConfig) => void
+  onApplied?: (cfg: DeviceConfig) => void,
+  latest?: () => DeviceConfig,
+  blocked?: () => string | null
 ): FormView {
   return createFormView({
     portPath,
@@ -47,6 +62,8 @@ export function createServerView(
     title: "Server",
     validators,
     onApplied,
+    latest,
+    blocked,
     fields: [
       { name: "server_host", label: "Server Host", type: "text", placeholder: "telemetry.example.com", desc: "Hostname or IP of the telemetry server the device uploads to (e.g. hub.freematics.com or your own server). Applied on the next device restart." },
       { name: "server_port", label: "Server Port", type: "number", min: 0, max: 65535, step: 1, desc: "Network port on the telemetry server. Freematics Hub uses 8081 (UDP); HTTPS typically 443. Leave 0 for the protocol default. Applied on restart." },
@@ -59,11 +76,9 @@ export function createServerView(
       },
       { name: "server_path", label: "Server Path", type: "text", placeholder: "/api/telemetry", desc: "URL path for the HTTPS modes (e.g. /push). Ignored for UDP. Applied on restart." },
       { name: "server_sync_interval", label: "Sync Interval (s)", type: "number", min: 0, step: 1, desc: "Seconds between data uploads to the server. Lower means more frequent updates and more data usage." },
-      { name: "ping_back_interval", label: "Ping-back Interval (s)", type: "number", min: 0, step: 1, desc: "Seconds between keep-alive pings while idle, to hold the connection open. 0 disables ping-backs." },
+      { name: "ping_back_interval", label: "Parked heartbeat interval (s)", type: "number", min: 0, step: 1, desc: "While parked, the device wakes the modem every N seconds and sends its last known location, battery voltage, ignition, device temperature and signal strength. 0 disables. Default 300. Shorter intervals drain the car battery more." },
+      { name: "low_battery_alarm_voltage", label: "Low-battery alarm (mV)", type: "number", min: 0, max: 30000, step: 100, help: "Millivolts — e.g. 12000 = 12.0 V", desc: "Sends a low-battery flag to the server (Traccar alarm lowBattery) when the battery stays below this voltage for 30 s while awake, or at any parked heartbeat. 12000 = 12.0 V. 0 disables. Applied on restart." },
+      { name: "low_battery_cutoff_voltage", label: "Heartbeat cut-off (mV)", type: "number", min: 0, max: 30000, step: 100, help: "Millivolts — e.g. 11800 = 11.8 V", desc: "While parked, skips the heartbeat (the modem stays off) when the battery is below this voltage, to protect the car battery. Resumes by itself when the voltage recovers. 11800 = 11.8 V. 0 disables. Keep it below the low-battery alarm voltage. Applied on restart." },
     ],
   });
-}
-
-export function protocolLabel(p: ServerProtocol): string {
-  return PROTOCOL_OPTIONS.find(([v]) => v === p)?.[1] ?? p;
 }

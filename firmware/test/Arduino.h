@@ -99,4 +99,7 @@ inline String operator+(const char* a, const String& b) {
 
 #define F(x) String(x)
 
+inline uint32_t fcmMockMillis = 0;
+inline unsigned long millis() { return fcmMockMillis; }
+
 #endif

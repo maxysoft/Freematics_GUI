@@ -5,6 +5,7 @@ import "./styles.css";
 import "./components/gauge";
 import "./components/form-field";
 import { appState } from "./lib/state";
+import { escapeText } from "./lib/html";
 import { getConfig } from "./lib/tauri";
 import { createConnectView, connectAndLoadConfig, type ConnectView } from "./views/connect";
 import { createDashboardView, type DashboardView } from "./views/dashboard";
@@ -38,8 +39,8 @@ function renderHeader(): HTMLElement {
   return header;
 }
 
-function render(): void {
-  if (!root) return;
+function render(): DashboardView | null {
+  if (!root) return null;
   root.innerHTML = "";
   root.appendChild(renderHeader());
   const main = document.createElement("main");
@@ -56,7 +57,7 @@ function render(): void {
     const port = appState.currentPort;
     const config = appState.currentConfig;
     if (port && config) {
-      dashboardView = createDashboardView({
+      dashboardView ??= createDashboardView({
         portPath: port,
         config,
         // Quiet update: the form views already show the applied values; the
@@ -76,7 +77,7 @@ function render(): void {
 
   const footer = document.createElement("footer");
   footer.className = "app-footer";
-  footer.innerHTML = `<span>🤖 Made using AI</span>`;
+  footer.innerHTML = `<span>🤖 Made using AI</span> <span class="app-version">v${__APP_VERSION__}</span>`;
   root.appendChild(footer);
 
   if (appState.isFlashWizardOpen && appState.currentPort) {
@@ -105,6 +106,7 @@ function render(): void {
     });
     root.appendChild(flashWizardView.el);
   }
+  return dashboardView;
 }
 
 async function refreshConfigAfterRestore(): Promise<void> {
@@ -112,7 +114,8 @@ async function refreshConfigAfterRestore(): Promise<void> {
   if (!port) return;
   try {
     const cfg = await getConfig(port);
-    appState.setConfig(cfg);
+    appState.setConfigQuiet(cfg);
+    dashboardView?.refreshConfig(cfg);
   } catch {
     /* ignore — config refresh best-effort */
   }
@@ -137,7 +140,8 @@ appState.onChange(() => {
     connectView.unmount();
     connectView = null;
   }
-  if (dashboardView) {
+  // Kept across wizard open/cancel so unsaved tab edits survive.
+  if (dashboardView && appState.currentView !== "dashboard") {
     dashboardView.unmount();
     dashboardView = null;
   }
@@ -145,18 +149,9 @@ appState.onChange(() => {
     flashWizardView.unmount();
     flashWizardView = null;
   }
-  render();
-  if (!appState.isFlashWizardOpen && dashboardView) {
-    dashboardView.resumePolling();
-  }
+  const dashboard = render();
+  if (!appState.isFlashWizardOpen) dashboard?.resumePolling();
 });
 
 render();
 
-function escapeText(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-export function greet(): string {
-  return "hello";
-}

@@ -9,13 +9,18 @@ import {
   importConfig,
   getFirmwareInfo,
   importWarnings,
+  tauriInvoke,
   type FirmwareInfo,
   type ImportOutcome,
 } from "../lib/tauri";
+import { escapeText } from "../lib/html";
 
 export interface BackupViewOptions {
   portPath: string;
-  onImported?: () => void;
+  /** Runs when an import starts, before the device config is overwritten. */
+  onImporting?: () => void;
+  /** Runs after a successful import; a rejection means the app's config copy is stale. */
+  onImported?: () => Promise<void> | void;
 }
 
 export interface BackupView {
@@ -135,6 +140,7 @@ export function createBackupView(opts: BackupViewOptions): BackupView {
     progressWrap.hidden = false;
     bar.value = 10;
     pct.textContent = "10%";
+    opts.onImporting?.();
     try {
       const loadPath =
         path ?? (await stashFile(file as File));
@@ -148,13 +154,21 @@ export function createBackupView(opts: BackupViewOptions): BackupView {
         warningsList.innerHTML = warns
           .map((w) => `<li>${escapeText(w)}</li>`)
           .join("");
-      } else {
-        warningsList.innerHTML = `<li class="ok">Import complete.</li>`;
       }
-      opts.onImported?.();
+      try {
+        await opts.onImported?.();
+        if (warns.length === 0) warningsList.innerHTML = `<li class="ok">Import complete.</li>`;
+      } catch (err) {
+        warningsList.insertAdjacentHTML(
+          "beforeend",
+          `<li class="err">Imported, but re-reading the device config failed: ${escapeText(String(err))}. Reconnect before applying other changes.</li>`
+        );
+      }
     } catch (err) {
       warningsList.innerHTML = `<li class="err">Import failed: ${escapeText(String(err))}</li>`;
       progressWrap.hidden = true;
+      // A failed import may still have written part of the config: resync.
+      void Promise.resolve(opts.onImported?.()).catch(() => {});
     }
   }
 
@@ -164,20 +178,6 @@ export function createBackupView(opts: BackupViewOptions): BackupView {
 
   void loadFirmware();
   return { el, refresh };
-}
-
-// Invoke a Tauri command if the bridge is present, else return null so callers
-// can use a browser fallback. Avoids importing from lib/tauri (which throws when
-// the global is absent, e.g. in unit tests).
-function tauriInvoke<T>(
-  cmd: string,
-  args?: Record<string, unknown>
-): Promise<T> | null {
-  const w = window as unknown as {
-    __TAURI__?: { core?: { invoke<R>(c: string, a?: Record<string, unknown>): Promise<R> } };
-  };
-  const inv = w.__TAURI__?.core?.invoke;
-  return inv ? inv<T>(cmd, args) : null;
 }
 
 function baseName(p: string): string {
@@ -201,8 +201,4 @@ async function pickSavePath(): Promise<string | null> {
 // pick_open_path instead and never reaches this.
 async function stashFile(file: File): Promise<string> {
   return `/tmp/${file.name}`;
-}
-
-function escapeText(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

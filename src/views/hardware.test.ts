@@ -34,19 +34,25 @@ function sampleConfig(): DeviceConfig {
     wifi_ap_password: "",
     motion_threshold: 0.4,
     jumpstart_voltage: 14500,
+    ignition_from_rpm: false,
+    tow_speed: 10,
+    tow_delay: 5,
+    report_dtcs: true,
     cooling_down_temp: 80,
     gnss_always_on: false,
     gnss_reset_timeout: 0,
     max_obd_errors: 5,
     server_sync_interval: 30,
     ping_back_interval: 0,
+    low_battery_alarm_voltage: 12000,
+    low_battery_cutoff_voltage: 11800,
     board_has_psram: false,
   };
 }
 
 // Simulate what <fm-field> emits: a change event whose detail.value is a string
 // (the raw <input> value), even for type="number" fields.
-function emitFieldChange(root: HTMLElement, name: string, value: string): void {
+function emitFieldChange(root: HTMLElement, name: string, value: string | boolean): void {
   const field = root.querySelector(`fm-field[name="${name}"]`);
   field?.dispatchEvent(
     new CustomEvent("change", { detail: { name, value }, bubbles: true })
@@ -113,6 +119,23 @@ describe("hardware view number coercion", () => {
     );
   });
 
+  it("places the ignition-from-RPM checkbox after jump-start voltage and applies it as a boolean", async () => {
+    const view = createHardwareView("/dev/ttyUSB0", sampleConfig(), () => {});
+    document.body.appendChild(view.el);
+    const names = Array.from(view.el.querySelectorAll("fm-field")).map((f) => f.getAttribute("name"));
+    expect(names.indexOf("ignition_from_rpm")).toBe(names.indexOf("jumpstart_voltage") + 1);
+    expect(view.el.querySelector('fm-field[name="ignition_from_rpm"] input[type="checkbox"]')).not.toBeNull();
+
+    emitFieldChange(view.el, "ignition_from_rpm", true);
+    const form = view.el.querySelector("#cfg-form") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(mockedSetConfig).toHaveBeenCalledTimes(1);
+    expect((mockedSetConfig.mock.calls[0][1] as DeviceConfig).ignition_from_rpm).toBe(true);
+  });
+
   it("blocks Apply when a number field is cleared (string reaches serde otherwise)", async () => {
     const view = createHardwareView("/dev/ttyUSB0", sampleConfig(), () => {});
     document.body.appendChild(view.el);
@@ -155,5 +178,23 @@ describe("hardware view number coercion", () => {
     expect(mockedSetConfig).toHaveBeenCalledTimes(1);
     const applied = mockedSetConfig.mock.calls[0][1] as DeviceConfig;
     expect(applied.max_obd_errors).toBe(7);
+  });
+
+  it("cool-down temp range matches Rust validate_config (-40..150 °C)", async () => {
+    const submit = async (v: string) => {
+      const view = createHardwareView("/dev/ttyUSB0", sampleConfig(), () => {});
+      document.body.appendChild(view.el);
+      emitFieldChange(view.el, "cooling_down_temp", v);
+      (view.el.querySelector("#cfg-form") as HTMLFormElement).dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true })
+      );
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    await submit("151");
+    await submit("-41");
+    expect(mockedSetConfig).not.toHaveBeenCalled();
+    await submit("-40");
+    await submit("150");
+    expect(mockedSetConfig).toHaveBeenCalledTimes(2);
   });
 });

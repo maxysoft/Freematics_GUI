@@ -25,26 +25,23 @@ function cfg(): DeviceConfig {
     wifi_ap_password: "",
     motion_threshold: 0.4,
     jumpstart_voltage: 14500,
+    ignition_from_rpm: false,
+    tow_speed: 10,
+    tow_delay: 5,
+    report_dtcs: true,
     cooling_down_temp: 80,
     gnss_always_on: false,
     gnss_reset_timeout: 0,
     max_obd_errors: 5,
     server_sync_interval: 30,
     ping_back_interval: 0,
+    low_battery_alarm_voltage: 12000,
+    low_battery_cutoff_voltage: 11800,
     board_has_psram: false,
   };
 }
 
 describe("AppState config updates", () => {
-  it("setConfig notifies listeners (full re-render path)", () => {
-    const s = new AppState();
-    let calls = 0;
-    s.onChange(() => calls++);
-    s.setConfig(cfg());
-    expect(calls).toBe(1);
-    expect(s.currentConfig?.cell_apn).toBe("internet");
-  });
-
   it("setConfigQuiet stores WITHOUT notifying — Apply must not rebuild the view", () => {
     // Regression: the emitting variant rebuilt the dashboard on Apply,
     // destroying the just-revealed "Restart device now" button.

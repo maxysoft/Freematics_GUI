@@ -19,6 +19,7 @@
 #include "telestore.h"
 #include "teleclient.h"
 #include "config.h"
+#include "fcm_alarms.h"
 
 extern int16_t rssi;
 extern char devid[];
@@ -96,6 +97,10 @@ void CBuffer::serialize(CStorage& store)
     case ELEMENT_FLOAT_D2:
       store.log(hdr->pid, (float*)(m_data + of), hdr->count, "%.2f");
       of += (uint16_t)hdr->count * sizeof(float);
+      break;
+    case ELEMENT_TEXT:
+      store.log(hdr->pid, (const char*)(m_data + of), hdr->count);
+      of += hdr->count;
       break;
     default:
       return;
@@ -218,6 +223,32 @@ void CBufferManager::printStats()
     Serial.print('/');
     Serial.println(total);
   }
+}
+
+bool FcmCellUDP::open(const char* host, uint16_t port)
+{
+  if (!host || m_type == CELL_SIM7070) return CellUDP::open(host, port);
+  udpPort = port;
+  IPAddress literal;
+  if (literal.fromString(host)) {
+    udpIP = host;
+    return CellUDP::open(0, 0);
+  }
+  // The modem answers only when its own lookup ends (~52 s to fail on SIM7600E-H).
+  snprintf(m_buffer, RECV_BUF_SIZE, "AT+CDNSGIP=\"%s\"\r", host);
+  sendCommand(m_buffer, 65000);
+  char *ip = strstr(m_buffer, host);
+  if (ip) ip = strstr(ip, ",\"");
+  char *q = ip ? strchr(ip + 2, '"') : 0;
+  if (q) {
+    *q = 0;
+    udpIP = ip + 2;
+  } else {
+    // keeps the last resolved address, if any
+    Serial.print("[CELL] DNS failed:");
+    Serial.println(m_buffer);
+  }
+  return CellUDP::open(0, 0);
 }
 
 bool TeleClientUDP::verifyChecksum(char* data)
@@ -556,7 +587,8 @@ bool TeleClientHTTP::transmit(const char* packetBuffer, unsigned int packetSize)
     }
   }
 
-  char path[256];
+  // Max 300: the SIM7670 driver sprintf's "https://host:port" + path into a 512-byte buffer unbounded.
+  char path[300];
   bool success = false;
   int len;
   // FCM patch: GET vs POST decided at runtime (fcmSrvMethodGet) instead of the
@@ -565,12 +597,19 @@ bool TeleClientHTTP::transmit(const char* packetBuffer, unsigned int packetSize)
   // only knew the cellular transport: the sketch powers the cell modem OFF
   // once WiFi connects, so GET must use WiFi when it is up, like POST does.
   if (fcmSrvMethodGet) {
-    if (gd && gd->ts) {
-      len = snprintf(path, sizeof(path), "%s/push?id=%s&timestamp=%s&lat=%f&lon=%f&altitude=%d&speed=%f&heading=%d",
-        fcmSrvPath, devid, isoTime,
-        gd->lat, gd->lng, (int)gd->alt, gd->speed, (int)gd->heading);
+    if (packetSize && packetBuffer[0] == '&') {
+      len = snprintf(path, sizeof(path), "%s/push?id=%s%.*s", fcmSrvPath, devid, (int)packetSize, packetBuffer);
     } else {
-      len = snprintf(path, sizeof(path), "%s/push?id=%s", fcmSrvPath, devid);
+      if (gd && gd->ts) {
+        len = snprintf(path, sizeof(path), "%s/push?id=%s&timestamp=%s&lat=%f&lon=%f&altitude=%d&speed=%f&heading=%d",
+          fcmSrvPath, devid, isoTime,
+          gd->lat, gd->lng, (int)gd->alt, gd->speed, (int)gd->heading);
+      } else {
+        len = snprintf(path, sizeof(path), "%s/push?id=%s", fcmSrvPath, devid);
+      }
+      int dropped;
+      len = fcmAppendQuery(path, len, sizeof(path), packetBuffer, packetSize, dropped);
+      if (dropped) Serial.println("[HTTP] params dropped");
     }
 #if ENABLE_WIFI
     if (wifi.connected()) {

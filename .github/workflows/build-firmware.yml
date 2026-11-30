@@ -1,28 +1,24 @@
 name: build-firmware
 
-# Rebuild the patched telelogger firmware whenever files under firmware/ change.
-# Builds in the firmware Docker container, copies the .bin into firmware/dist/,
-# updates manifest.json with a fresh SHA256, and commits the result back to the
-# branch via stefanzweifel/git-auto-commit-action.
+# Firmware build check for PRs touching firmware/. The release branch build and
+# the commit of firmware/dist happen once, in release.yml.
 
 on:
-  push:
-    branches: [main, release]
-    paths:
-      - "firmware/**"
   pull_request:
     paths:
       - "firmware/**"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-firmware:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Build firmware Docker image
         run: docker build -t freematics-firmware-builder ./firmware
@@ -31,7 +27,6 @@ jobs:
         run: |
           docker run --rm \
             -v "$PWD/firmware:/firmware" \
-            -e FREEMATICS_REF=master \
             freematics-firmware-builder bash build.sh
 
       - name: Copy artifact + update manifest
@@ -49,18 +44,8 @@ jobs:
           echo "=== firmware/dist/ contents ==="
           ls -la firmware/dist/
 
-      - name: Commit updated firmware/dist
-        if: github.event_name == 'push'
-        uses: stefanzweifel/git-auto-commit-action@v7
-        with:
-          commit_message: "chore(firmware): rebuild patched telelogger.bin [skip ci]"
-          file_pattern: "firmware/dist/*.bin firmware/dist/manifest.json"
-          commit_user_name: "github-actions[bot]"
-          commit_user_email: "github-actions[bot]@users.noreply.github.com"
-
       - name: Upload firmware dist artifact
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware-dist
           path: firmware/dist/

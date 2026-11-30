@@ -21,6 +21,7 @@
 #include "telestore.h"
 #include "teleclient.h"
 #include "serial_handler.h"
+#include "fcm_alarms.h"
 #if BOARD_HAS_PSRAM
 #include "esp32/himem.h"
 #endif
@@ -51,6 +52,12 @@ int   fcmGnssResetT = GNSS_RESET_TIMEOUT;
 int   fcmPingbackInt = PING_BACK_INTERVAL;
 int   fcmCoolingT = COOLING_DOWN_TEMP;
 float fcmJumpstartV = JUMPSTART_VOLTAGE;
+bool fcmIgnRpm = false;
+float fcmLowBatV = 0;                   // V, 0 = off
+float fcmLowBatCut = 0;                 // V, 0 = off
+int   fcmTowKph = 0;
+int   fcmTowSec = 0;
+bool fcmDtc = false;
 uint8_t fcmGnss = GNSS;                 // GNSS_NONE / GNSS_STANDALONE / GNSS_CELLULAR
 uint8_t fcmStorage = STORAGE_NONE;      // STORAGE_NONE / STORAGE_SPIFFS / STORAGE_SD
 uint8_t fcmProto = PROTOCOL_UDP;        // client selection: UDP vs HTTPS
@@ -108,7 +115,16 @@ PID_POLLING_INFO obdData[]= {
   {PID_TIMING_ADVANCE, 2},
   {PID_COOLANT_TEMP, 3},
   {PID_INTAKE_TEMP, 3},
+  // FCM patch (from soshial/traccar_integration 36dba09): fuel level changes
+  // slowly — lowest-frequency tier. Traccar attribute io303.
+  {PID_FUEL_LEVEL, 3},
 };
+
+// FCM patch (from soshial/traccar_integration 36dba09): ignition state PID,
+// not defined by the upstream library.
+#ifndef PID_IGNITION
+#define PID_IGNITION 0x92
+#endif
 
 CBufferManager bufman;
 Task subtask;
@@ -119,7 +135,7 @@ float accSum[3] = {0};
 float acc[3] = {0};
 float gyr[3] = {0};
 float mag[3] = {0};
-uint8_t accCount = 0;
+uint16_t accCount = 0;
 #endif
 int deviceTemp = 0;
 
@@ -199,6 +215,15 @@ MEMS_I2C* mems = 0;
 // checks); teleClient is always created (UDP by default).
 FileLogger* logger = 0;
 TeleClient* teleClient = 0;
+
+// FCM patch: last accepted fix for the parked heartbeat (gd is cleared when
+// GNSS powers down). Loop task writes, telemetry task reads: copy under fcmLiveMux.
+struct FcmFix { float lat; float lng; float alt; uint8_t sat; bool valid; };
+FcmFix fcmLastFix = {};
+
+// Loop task only; initialize() clears it at boot and every wake.
+struct FcmAlarm { uint32_t lowBatSince; FcmTow tow; bool towOn, dtcOn, dtcOff; };
+FcmAlarm fcmAlarm = {};
 
 #if ENABLE_OLED
 OLED_SH1106 oled;
@@ -384,9 +409,13 @@ bool processGPS(CBuffer* buffer)
   }
   lastGPSLat = gd->lat;
   lastGPSLng = gd->lng;
+  if (fcmLiveMux) xSemaphoreTake(fcmLiveMux, portMAX_DELAY);
+  fcmLastFix = {gd->lat, gd->lng, gd->alt, gd->sat, true};
+  if (fcmLiveMux) xSemaphoreGive(fcmLiveMux);
 
   float kph = gd->speed * 1.852f;
   if (kph >= 2) lastMotionTime = millis();
+  if (fcmTowKph > 0 && kph >= fcmTowKph) fcmTowHit(fcmAlarm.tow, millis());
 
   if (buffer) {
     buffer->add(PID_GPS_TIME, ELEMENT_UINT32, &gd->time, sizeof(uint32_t));
@@ -443,6 +472,8 @@ void processMEMS(CBuffer* buffer)
   if (!mems->read(acc, gyr, mag, &temp)) return;
 #endif
   deviceTemp = (int)temp;
+  // Tow trigger only: setting lastMotionTime here would change the adaptive interval and standby.
+  if (fcmMotion2(acc, accBias) >= fcmMotionThr * fcmMotionThr) fcmTowHit(fcmAlarm.tow, millis());
 
   accSum[0] += acc[0];
   accSum[1] += acc[1];
@@ -541,6 +572,7 @@ void initialize()
 {
   // dump buffer data
   bufman.purge();
+  fcmAlarm = {};
 
 #if ENABLE_MEMS
   if (state.check(STATE_MEMS_READY)) {
@@ -593,11 +625,6 @@ void initialize()
       memcpy(vin, buf, sizeof(vin) - 1);
       Serial.print("VIN:");
       Serial.println(vin);
-    }
-    int dtcCount = obd.readDTC(dtc, sizeof(dtc) / sizeof(dtc[0]));
-    if (dtcCount > 0) {
-      Serial.print("DTC:");
-      Serial.println(dtcCount);
     }
 #if ENABLE_OLED
     oled.print("VIN:");
@@ -653,12 +680,42 @@ void showStats()
 #endif
 }
 
+void readBatteryVoltage()
+{
+  // FCM: battery voltage via ADC needs no OBD link; the obd.getVoltage() path
+  // is a blocking link command, so gate it on the runtime OBD toggle.
+  if (sys.devType > 12) {
+    batteryVoltage = (float)(analogRead(A0) * 45) / 4095;
+  } else if (fcmObd) {
+    batteryVoltage = obd.getVoltage();
+  }
+}
+
+// FCM patch: the loop task owns the OBD UART and MEMS I2C, so it refreshes the
+// parked heartbeat's battery/temperature; the telemetry task must never read them.
+void fcmStandbyRefresh(bool battery)
+{
+  static uint32_t last = 0;
+  if (last && millis() - last < 30000) return;
+  last = millis();
+  if (battery) readBatteryVoltage();
+#if ENABLE_MEMS
+  float temp, a[3];
+  if (state.check(STATE_MEMS_READY)) {
+    if (mems->read(a, 0, 0, &temp)) deviceTemp = (int)temp;
+    return;
+  }
+#endif
+  deviceTemp = readChipTemperature();
+}
+
 bool waitMotion(long timeout)
 {
 #if ENABLE_MEMS
   unsigned long t = millis();
   if (state.check(STATE_MEMS_READY)) {
     do {
+      fcmStandbyRefresh(true);
       // calculate relative movement
       float motion = 0;
       float acc[3];
@@ -673,10 +730,7 @@ bool waitMotion(long timeout)
       accSum[1] += acc[1];
       accSum[2] += acc[2];
       accCount++;
-      for (byte i = 0; i < 3; i++) {
-        float m = (acc[i] - accBias[i]);
-        motion += m * m;
-      }
+      motion = fcmMotion2(acc, accBias);
 #if ENABLE_HTTPD
       serverProcess(100);
 #endif
@@ -736,16 +790,56 @@ void process()
     buffer->add(PID_CSQ, ELEMENT_INT32, &val, sizeof(val));
   }
 #if ENABLE_OBD
-  // FCM: battery voltage via ADC needs no OBD link; the obd.getVoltage() path
-  // is a blocking link command, so gate it on the runtime OBD toggle.
-  if (sys.devType > 12) {
-    batteryVoltage = (float)(analogRead(A0) * 45) / 4095;
-  } else if (fcmObd) {
-    batteryVoltage = obd.getVoltage();
-  }
+  readBatteryVoltage();
   if (batteryVoltage) {
     uint16_t v = batteryVoltage * 100;
     buffer->add(PID_BATTERY_VOLTAGE, ELEMENT_UINT16, &v, sizeof(v));
+  }
+  // FCM patch (from soshial/traccar_integration 36dba09): ignition flag
+  // derived from charging voltage (engine RPM first when ign_rpm is set).
+  // Traccar receives it as attribute io146; map it with a computed attribute
+  // (ignition = io146 == 1).
+  int rpmOn = -1;
+  if (state.check(STATE_OBD_READY)) {
+    for (auto& d : obdData) {
+      if (d.pid == PID_RPM && d.ts && millis() - d.ts <= 10000) rpmOn = d.value > 0;
+    }
+  }
+  int ign = fcmIgnRpm ? rpmOn : -1;
+  if (ign < 0 && batteryVoltage > 0) ign = batteryVoltage > fcmJumpstartV;
+  if (ign >= 0) {
+    uint8_t v = ign;
+    buffer->add(PID_IGNITION, ELEMENT_UINT8, &v, sizeof(v));
+  }
+  // Tow and DTC use rpmOn and charging on purpose, whatever ign_rpm says.
+  bool charging = batteryVoltage > fcmJumpstartV;
+  uint32_t now = millis();
+  uint8_t one = 1;
+  if (fcmLowBattery(batteryVoltage, fcmLowBatV, now, fcmAlarm.lowBatSince)) {
+    buffer->add(PID_LOW_BATTERY, ELEMENT_UINT8, &one, sizeof(one));
+  }
+  // With OBD on, !OBD_READY means the ECU missed this frame's re-probe above; without OBD it is always set.
+  bool towCandidate = !state.check(STATE_OBD_READY) && rpmOn < 0 && batteryVoltage > 0 && !charging;
+  bool tow = fcmTowActive(fcmAlarm.tow, towCandidate, now, fcmTowSec);
+  if (tow) {
+    if (!fcmAlarm.towOn) Serial.println("[TOW] Moving with engine off");
+    buffer->add(PID_TOW, ELEMENT_UINT8, &one, sizeof(one));
+  }
+  fcmAlarm.towOn = tow;
+  // One "03" request blocks the OBD link up to 10 s (OBD_TIMEOUT_LONG), +10 s per "SEARCHING...": only with a fresh RPM reading, at most twice per session.
+  if (fcmDtc && fcmDtcDue(rpmOn, charging, fcmAlarm.dtcOn, fcmAlarm.dtcOff)) {
+    char resp[256];
+    int n = 0;
+    if (obd.link && obd.link->send("03\r") && obd.link->receive(resp, sizeof(resp), OBD_TIMEOUT_LONG) > 0) {
+      n = fcmParseDtcs(resp, dtc, sizeof(dtc) / sizeof(dtc[0]));
+    }
+    Serial.print("DTC:");
+    Serial.println(n);
+    if (n > 0) {
+      char text[40];
+      int len = fcmFormatDtcs(dtc, n, text, sizeof(text));
+      buffer->add(PID_DTC, ELEMENT_TEXT, text, len, len);
+    }
   }
 #endif
 
@@ -778,7 +872,12 @@ void process()
   if (!state.check(STATE_MEMS_READY)) {
     deviceTemp = readChipTemperature();
   }
-  buffer->add(PID_DEVICE_TEMP, ELEMENT_INT32, &deviceTemp, sizeof(deviceTemp));
+  // FCM patch (from soshial/traccar_integration 95fdefe): Traccar's decoder
+  // divides PID 0x82 by 10, so the wire value must be tenths of a degree —
+  // sending whole degrees made 25°C display as 2.5°C. deviceTemp itself stays
+  // in whole °C (cooling check + BLE TEMP query use it raw).
+  int deviceTempX10 = deviceTemp * 10;
+  buffer->add(PID_DEVICE_TEMP, ELEMENT_INT32, &deviceTempX10, sizeof(deviceTempX10));
 
   buffer->timestamp = millis();
   buffer->state = BUFFER_STATE_FILLED;
@@ -834,7 +933,10 @@ void process()
   }
   do {
     long t = dataInterval - (millis() - startTime);
-    processBLE(t > 0 ? t : 0);
+    processBLE(constrain(t, 0, 50));
+#if ENABLE_MEMS
+    processMEMS(0);
+#endif
   } while (millis() - startTime < dataInterval);
 }
 
@@ -917,12 +1019,61 @@ bool initCell(bool quick = false)
   return state.check(STATE_CELL_CONNECTED);
 }
 
+// FCM patch: no GPS date/time PIDs on purpose, so Traccar stamps server time
+// instead of the old fix's time.
+void sendHeartbeat(CStorageRAM& store, int16_t sig)
+{
+  rssi = sig;
+  if (fcmLiveMux) xSemaphoreTake(fcmLiveMux, portMAX_DELAY);
+  FcmFix fix = fcmLastFix;
+  if (fcmLiveMux) xSemaphoreGive(fcmLiveMux);
+  if (fcmProto != PROTOCOL_UDP && fcmSrvMethodGet) {
+    // FCM patch: TeleClientHTTP::transmit sends a query starting with '&' as-is.
+    char q[160];
+    int n = 0;
+    if (batteryVoltage > 0) n += snprintf(q + n, sizeof(q) - n, "&battery=%.2f&ignition=%s", batteryVoltage, batteryVoltage > fcmJumpstartV ? "true" : "false");
+    if (fcmBelow(batteryVoltage, fcmLowBatV)) n += snprintf(q + n, sizeof(q) - n, "&io147=1");
+    n += snprintf(q + n, sizeof(q) - n, "&deviceTemp=%d", deviceTemp);
+    if (sig) n += snprintf(q + n, sizeof(q) - n, "&rssi=%d", (int)sig);
+    if (fix.valid) n += snprintf(q + n, sizeof(q) - n, "&lat=%.6f&lon=%.6f&altitude=%.1f&sat=%u", fix.lat, fix.lng, fix.alt, (unsigned)fix.sat);
+    teleClient->transmit(q, n);
+    return;
+  }
+  store.purge();
+  if (fcmProto == PROTOCOL_UDP) store.header(devid);
+  store.timestamp(millis());
+  if (batteryVoltage > 0) {
+    uint16_t v = batteryVoltage * 100;
+    store.log(PID_BATTERY_VOLTAGE, &v, 1);
+    uint8_t ign = batteryVoltage > fcmJumpstartV;
+    store.log(PID_IGNITION, &ign, 1);
+    uint8_t low = 1;
+    if (fcmBelow(batteryVoltage, fcmLowBatV)) store.log(PID_LOW_BATTERY, &low, 1);
+  }
+  int32_t temp = deviceTemp * 10;
+  store.log(PID_DEVICE_TEMP, &temp, 1);
+  if (sig) {
+    int32_t v = sig;
+    store.log(PID_CSQ, &v, 1);
+  }
+  if (fix.valid) {
+    store.log(PID_GPS_LATITUDE, &fix.lat, 1, "%.6f");
+    store.log(PID_GPS_LONGITUDE, &fix.lng, 1, "%.6f");
+    store.log(PID_GPS_ALTITUDE, &fix.alt, 1, "%.1f");
+    store.log(PID_GPS_SAT_COUNT, &fix.sat, 1);
+  }
+  store.tailer();
+  teleClient->transmit(store.buffer(), store.length());
+  store.purge();
+}
+
 /*******************************************************************************
   Initializing network, maintaining connection and doing transmissions
 *******************************************************************************/
 void telemetry(void* inst)
 {
   uint32_t lastRssiTime = 0;
+  bool belowCutOff = false;
   uint8_t connErrors = 0;
   CStorageRAM store;
   store.init(
@@ -952,6 +1103,12 @@ void telemetry(void* inst)
         delay(1000);
       // FCM patch: fcmPingbackInt <= 0 = ping-backs disabled (keep sleeping).
       } while (state.check(STATE_STANDBY) && (fcmPingbackInt <= 0 || millis() - t < 1000L * fcmPingbackInt));
+      if (state.check(STATE_STANDBY) && fcmCutOffSkip(fcmBelow(batteryVoltage, fcmLowBatCut), belowCutOff)) {
+        Serial.print("[BATT] ");
+        Serial.print(batteryVoltage, 2);
+        Serial.println("V below cut-off, heartbeat skipped");
+        continue;
+      }
       if (state.check(STATE_STANDBY)) {
         // start ping
 #if ENABLE_WIFI
@@ -961,15 +1118,21 @@ void telemetry(void* inst)
           teleClient->wifiClient()->begin(wifiSSID, wifiPassword);
         }
         if (teleClient->wifiClient()->setup()) {
+          int16_t sig = teleClient->wifiClient()->RSSI();
           Serial.println("[WIFI] Ping...");
           teleClient->ping();
+          Serial.println("[WIFI] Heartbeat");
+          sendHeartbeat(store, sig);
         }
         else
 #endif
         {
           if (initCell()) {
+            int16_t sig = teleClient->cellClient()->RSSI();
             Serial.println("[CELL] Ping...");
             teleClient->ping();
+            Serial.println("[CELL] Heartbeat");
+            sendHeartbeat(store, sig);
           }
         }
         teleClient->shutdown();
@@ -1099,9 +1262,9 @@ void telemetry(void* inst)
       }
 
       if (syncInterval > 10000 && millis() - teleClient->lastSyncTime > syncInterval) {
-        Serial.println("[NET] Poor connection");
-        timeoutsNet++;
+        Serial.println("[NET] Keepalive");
         if (!teleClient->connect()) {
+          timeoutsNet++;
           connErrors++;
         }
       }
@@ -1129,6 +1292,8 @@ void telemetry(void* inst)
       }
 
     }
+    // FCM patch: neither STANDBY nor WORKING (app connected, parked): yield instead of spinning.
+    if (!state.check(STATE_WORKING)) delay(50);
   }
 }
 
@@ -1168,12 +1333,14 @@ void standby()
   } else if (fcmObd) {
     do {
       delay(5000);
+      fcmStandbyRefresh(false);
       // FCM patch: a serial command during the jumpstart wait wakes the device.
       processSerial(cfg);
       if (fcmAwake()) break;
-    } while (obd.getVoltage() < fcmJumpstartV);
+    } while ((batteryVoltage = obd.getVoltage()) < fcmJumpstartV);
   } else {
     delay(5000);
+    fcmStandbyRefresh(true);
     // FCM patch: this branch is reachable via cooling-down/BLE-OFF standby;
     // service the config link here too so a configurator can always connect.
     processSerial(cfg);
@@ -1457,6 +1624,7 @@ void setup()
   // the telemetry task starts (fcmApplyConfig snapshots the credential
   // Strings the telemetry task must never read live).
   fcmLiveMux = xSemaphoreCreateMutex();
+  Config::migrate();
   cfg.load();
   fcmApplyConfig(cfg);
   if (fcmProto == PROTOCOL_UDP) {
@@ -1481,6 +1649,7 @@ void setup()
   // from loop() and the standby wait loops, a stray byte would stall telemetry
   // and motion detection for a second per call. Keep the wait short.
   Serial.setTimeout(50);
+  Serial.println("FW:" FCM_FW_VERSION);
 
   // init LED pin
 #ifdef PIN_LED
@@ -1657,6 +1826,11 @@ void fcmApplyConfig(Config& c)
   fcmPingbackInt = c.pingback_int > 0 ? c.pingback_int : 0;
   if (c.cooling_t > 0)    fcmCoolingT    = c.cooling_t;
   if (c.jumpstart_v > 0)  fcmJumpstartV  = c.jumpstart_v / 1000.0f; // mV -> V
+  // Like pingback, 0 here means off, not "keep firmware default".
+  fcmLowBatV = c.lowbat_v / 1000.0f;
+  fcmLowBatCut = c.lowbat_cut / 1000.0f;
+  fcmTowKph = c.tow_kph;
+  fcmTowSec = c.tow_sec;
   if (c.srv_sync_int > 0) syncInterval   = (int32_t)c.srv_sync_int * 1000;
   // feature toggles
   fcmObd = c.obd;
@@ -1664,6 +1838,8 @@ void fcmApplyConfig(Config& c)
   fcmBle = c.ble;
   fcmHttpd = c.httpd;
   fcmGnssAlways = c.gnss_always;
+  fcmIgnRpm = c.ign_rpm;
+  fcmDtc = c.dtc;
   // selections
   if (c.gnss == "none") fcmGnss = GNSS_NONE;
   else if (c.gnss == "cellular") fcmGnss = GNSS_CELLULAR;

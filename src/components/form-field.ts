@@ -4,6 +4,8 @@
 // error, value, placeholder, min, max, step, options (JSON for select).
 // Emits "change" event with { name, value } detail. Sets aria-invalid on error.
 
+import { escapeAttr, escapeText } from "../lib/html";
+
 export interface FieldChangeEvent {
   name: string;
   value: string | boolean;
@@ -20,6 +22,8 @@ export class FmField extends HTMLElement {
 
   private connected = false;
   private descOpen = false;
+  // Value typed by the user since the last `value` attribute; re-renders (e.g. on `error`) must keep it.
+  private current: string | null = null;
 
   constructor() {
     super();
@@ -62,7 +66,7 @@ export class FmField extends HTMLElement {
     const desc = this.getAttribute("desc") ?? "";
     const error = this.getAttribute("error") ?? "";
     const placeholder = this.getAttribute("placeholder") ?? "";
-    const value = this.getAttribute("value") ?? "";
+    const value = this.current ?? this.getAttribute("value") ?? "";
     const type = this.type;
     const name = this.name;
     const readonly =
@@ -137,6 +141,7 @@ export class FmField extends HTMLElement {
           input instanceof HTMLInputElement && input.type === "checkbox"
             ? input.checked
             : input.value;
+        this.current = String(v);
         this.dispatchEvent(
           new CustomEvent<FieldChangeEvent>("change", {
             detail: { name, value: v },
@@ -158,46 +163,11 @@ export class FmField extends HTMLElement {
     }
   }
 
-  attributeChangedCallback(): void {
+  attributeChangedCallback(name: string): void {
+    if (name === "value") this.current = null;
     if (!this.connected) return;
     this.render();
   }
-
-  setValue(v: string | boolean): void {
-    const input = this.dom.querySelector("input, select") as
-      | HTMLInputElement
-      | HTMLSelectElement
-      | null;
-    if (!input) return;
-    if (input instanceof HTMLInputElement && input.type === "checkbox") {
-      input.checked = Boolean(v);
-    } else {
-      input.value = String(v);
-    }
-  }
-
-  getValue(): string | boolean {
-    const input = this.dom.querySelector("input, select") as
-      | HTMLInputElement
-      | HTMLSelectElement
-      | null;
-    if (!input) return "";
-    if (input instanceof HTMLInputElement && input.type === "checkbox") {
-      return input.checked;
-    }
-    return input.value;
-  }
-}
-
-function escapeText(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-function escapeAttr(s: string): string {
-  return escapeText(s).replace(/"/g, "&quot;");
 }
 
 if (!customElements.get("fm-field")) {

@@ -153,13 +153,41 @@ void Config::defaults() {
     ap_pwd = "";
     motion_thr = 0.4f;
     jumpstart_v = 14500;
+    ign_rpm = false;
     cooling_t = 80;
     gnss_always = false;
     gnss_reset_t = 0;
     max_obd_err = 5;
     srv_sync_int = 30;
-    pingback_int = 0;
+    pingback_int = 300;
+    lowbat_v = 12000;
+    lowbat_cut = 11800;
+    tow_kph = 10;
+    tow_sec = 5;
+    dtc = true;
     psram = false;
+}
+
+// Builds before 1.5.0 let pingback_int default to 0 (off): lift a stored 0 to 300 once; a later 0 persists.
+void Config::migrate() {
+#ifdef ARDUINO
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
+    uint8_t done = 0;
+    int16_t ping = -1;
+    nvs_get_u8(h, "pb_mig", &done);
+    if (!done) {
+        if (nvs_get_i16(h, "pingback_int", &ping) == ESP_OK && ping == 0) nvs_set_i16(h, "pingback_int", 300);
+        nvs_set_u8(h, "pb_mig", 1);
+        nvs_commit(h);
+    }
+    nvs_close(h);
+#else
+    if (!mock_nvs_get_u8(NS, "pb_mig", 0)) {
+        if (mock_nvs_get_i16(NS, "pingback_int", -1) == 0) mock_nvs_set_i16(NS, "pingback_int", 300);
+        mock_nvs_set_u8(NS, "pb_mig", 1);
+    }
+#endif
 }
 
 // Load -----------------------------------------------------------------------
@@ -186,12 +214,18 @@ void Config::load() {
     ap_pwd = getStr("ap_pwd", ap_pwd);
     motion_thr = getFloat("motion_thr", motion_thr);
     jumpstart_v = getI16("jumpstart_v", jumpstart_v);
+    ign_rpm = getBool("ign_rpm", ign_rpm);
     cooling_t = getI16("cooling_t", cooling_t);
     gnss_always = getBool("gnss_always", gnss_always);
     gnss_reset_t = getI16("gnss_reset_t", gnss_reset_t);
     max_obd_err = getI16("max_obd_err", max_obd_err);
     srv_sync_int = getI16("srv_sync_int", srv_sync_int);
     pingback_int = getI16("pingback_int", pingback_int);
+    lowbat_v = getI16("lowbat_v", lowbat_v);
+    lowbat_cut = getI16("lowbat_cut", lowbat_cut);
+    tow_kph = getI16("tow_kph", tow_kph);
+    tow_sec = getI16("tow_sec", tow_sec);
+    dtc = getBool("dtc", dtc);
     psram = getBool("psram", psram);
 }
 
@@ -218,12 +252,18 @@ void Config::save() {
     setStr("ap_pwd", ap_pwd);
     setFloat("motion_thr", motion_thr);
     setI16("jumpstart_v", jumpstart_v);
+    setBool("ign_rpm", ign_rpm);
     setI16("cooling_t", cooling_t);
     setBool("gnss_always", gnss_always);
     setI16("gnss_reset_t", gnss_reset_t);
     setI16("max_obd_err", max_obd_err);
     setI16("srv_sync_int", srv_sync_int);
     setI16("pingback_int", pingback_int);
+    setI16("lowbat_v", lowbat_v);
+    setI16("lowbat_cut", lowbat_cut);
+    setI16("tow_kph", tow_kph);
+    setI16("tow_sec", tow_sec);
+    setBool("dtc", dtc);
     setBool("psram", psram);
 #ifdef ARDUINO
     nvs_handle_t h;
@@ -260,12 +300,18 @@ String Config::dump() const {
     s += "ap_pwd="; s += ap_pwd; s += "\n";
     s += "motion_thr="; s += String(motion_thr, 4); s += "\n";
     s += "jumpstart_v="; s += String(jumpstart_v); s += "\n";
+    s += "ign_rpm="; s += (ign_rpm ? "1" : "0"); s += "\n";
     s += "cooling_t="; s += String(cooling_t); s += "\n";
     s += "gnss_always="; s += (gnss_always ? "1" : "0"); s += "\n";
     s += "gnss_reset_t="; s += String(gnss_reset_t); s += "\n";
     s += "max_obd_err="; s += String(max_obd_err); s += "\n";
     s += "srv_sync_int="; s += String(srv_sync_int); s += "\n";
     s += "pingback_int="; s += String(pingback_int); s += "\n";
+    s += "lowbat_v="; s += String(lowbat_v); s += "\n";
+    s += "lowbat_cut="; s += String(lowbat_cut); s += "\n";
+    s += "tow_kph="; s += String(tow_kph); s += "\n";
+    s += "tow_sec="; s += String(tow_sec); s += "\n";
+    s += "dtc="; s += (dtc ? "1" : "0"); s += "\n";
     s += "psram="; s += (psram ? "1" : "0"); s += "\n";
     return s;
 }
@@ -323,12 +369,18 @@ bool Config::set(const String& key, const String& val) {
     else if (key == "ap_pwd") ap_pwd = val;
     else if (key == "motion_thr") motion_thr = val.toFloat();
     else if (key == "jumpstart_v") { if (!parseI16(val, jumpstart_v)) return false; }
+    else if (key == "ign_rpm") ign_rpm = parseBool(val);
     else if (key == "cooling_t") { if (!parseI16(val, cooling_t)) return false; }
     else if (key == "gnss_always") gnss_always = parseBool(val);
     else if (key == "gnss_reset_t") { if (!parseI16(val, gnss_reset_t)) return false; }
     else if (key == "max_obd_err") { if (!parseI16(val, max_obd_err)) return false; }
     else if (key == "srv_sync_int") { if (!parseI16(val, srv_sync_int)) return false; }
     else if (key == "pingback_int") { if (!parseI16(val, pingback_int)) return false; }
+    else if (key == "lowbat_v") { if (!parseI16(val, lowbat_v)) return false; }
+    else if (key == "lowbat_cut") { if (!parseI16(val, lowbat_cut)) return false; }
+    else if (key == "tow_kph") { if (!parseI16(val, tow_kph)) return false; }
+    else if (key == "tow_sec") { if (!parseI16(val, tow_sec)) return false; }
+    else if (key == "dtc") dtc = parseBool(val);
     else if (key == "psram") psram = parseBool(val);
     else return false;
     return true;
@@ -356,12 +408,18 @@ String Config::get(const String& key) const {
     if (key == "ap_pwd") return ap_pwd;
     if (key == "motion_thr") return String(motion_thr, 4);
     if (key == "jumpstart_v") return String(jumpstart_v);
+    if (key == "ign_rpm") return ign_rpm ? "1" : "0";
     if (key == "cooling_t") return String(cooling_t);
     if (key == "gnss_always") return gnss_always ? "1" : "0";
     if (key == "gnss_reset_t") return String(gnss_reset_t);
     if (key == "max_obd_err") return String(max_obd_err);
     if (key == "srv_sync_int") return String(srv_sync_int);
     if (key == "pingback_int") return String(pingback_int);
+    if (key == "lowbat_v") return String(lowbat_v);
+    if (key == "lowbat_cut") return String(lowbat_cut);
+    if (key == "tow_kph") return String(tow_kph);
+    if (key == "tow_sec") return String(tow_sec);
+    if (key == "dtc") return dtc ? "1" : "0";
     if (key == "psram") return psram ? "1" : "0";
     return "";
 }

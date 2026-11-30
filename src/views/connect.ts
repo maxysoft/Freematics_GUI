@@ -5,6 +5,7 @@
 // setError(), rendered as part of view state so the 2s refresh can't wipe it.
 
 import { detectDevices, getConfig, type DeviceInfo } from "../lib/tauri";
+import { escapeAttr, escapeText } from "../lib/html";
 
 export interface ConnectViewOptions {
   onConnect: (portPath: string) => void;
@@ -165,11 +166,4 @@ export async function connectAndLoadConfig(
     console.error(`connectAndLoadConfig(${portPath}) failed:`, error);
     return { port: portPath, config: null, error };
   }
-}
-
-function escapeText(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-function escapeAttr(s: string): string {
-  return escapeText(s).replace(/"/g, "&quot;");
 }

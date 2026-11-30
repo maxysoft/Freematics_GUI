@@ -30,6 +30,13 @@ int main() {
     Config cfg;
     cfg.load();
 
+    // 0. Windows never opened stay closed: at boot, and past the 24.86 d point
+    // where a signed until-compare against 0 flips to "active".
+    fcmMockMillis = 100;
+    CHECK(!fcmInConfig() && !fcmAwake(), "never-set windows inactive at boot");
+    fcmMockMillis = 0x80000001UL;
+    CHECK(!fcmInConfig() && !fcmAwake(), "never-set windows inactive after 24.86 d uptime");
+
     // 1. CFG_DUMP -> output contains all keys + OK.
     feed("CFG_DUMP\r\n");
     processSerial(cfg);
@@ -132,6 +139,35 @@ int main() {
     feed("REBOOT\r\n");
     processSerial(cfg);
     CHECK(Serial.out == "OK\r\n", "REBOOT returns OK");
+
+    // 16. FW_VER -> one line with the firmware version ("unknown" without -DFCM_FW_VERSION).
+    feed("FW_VER\r\n");
+    processSerial(cfg);
+    CHECK(Serial.out == "unknown\r\n", "FW_VER returns version line");
+
+    // 17. Window timing across the millis() wrap.
+    fcmMockMillis = 0xFFFFFF00UL;
+    feed("CFG_DUMP\r\n");
+    processSerial(cfg);
+    fcmMockMillis = 0x00000100UL;
+    CHECK(fcmInConfig() && fcmAwake(), "windows opened before millis wrap active after it");
+    fcmMockMillis = (uint32_t)(0xFFFFFF00UL + FCM_CONFIG_WINDOW_MS);
+    {
+        bool cfgOpen = fcmInConfig();
+        fcmMockMillis = (uint32_t)(0xFFFFFF00UL + FCM_AWAKE_WINDOW_MS);
+        CHECK(!cfgOpen && !fcmAwake(), "windows expire after their length across millis wrap");
+    }
+
+    // 18. An expired window stays closed when millis() wraps past its start again.
+    fcmMockMillis = 0x10;
+    feed("CFG_DUMP\r\n");
+    processSerial(cfg);
+    fcmMockMillis = 0x10 + FCM_CONFIG_WINDOW_MS + 1;
+    {
+        bool expired = !fcmInConfig();
+        fcmMockMillis = 0x10 + 100;
+        CHECK(expired && !fcmInConfig(), "expired window stays closed after next millis wrap");
+    }
 
     if (failures == 0) {
         printf("\nALL SERIAL_HANDLER TESTS PASSED\n");

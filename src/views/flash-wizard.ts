@@ -6,7 +6,7 @@
 //   3. Flash    — flashFirmware(port, firmware) + listenFlashProgress.
 //   4. Restore  — importConfig(port, backupPath) unless backup was skipped.
 //
-// Cancel is allowed on steps 1 and 2 only.
+// Cancel is allowed on steps 1 and 2, and after a failed flash (with Retry).
 
 import "../components/gauge";
 import {
@@ -14,11 +14,13 @@ import {
   importConfig,
   flashFirmware,
   getFirmwareInfo,
+  hasTauri,
   pickFirmwarePath,
   pickSavePath,
-  type ImportOutcome,
+  tauriInvoke,
 } from "../lib/tauri";
 import { listenFlashProgress, type FlashProgress } from "../lib/events";
+import { escapeText } from "../lib/html";
 
 export type WizardStep = 0 | 1 | 2 | 3;
 
@@ -127,7 +129,7 @@ export function createFlashWizardView(
             <span class="fw-label">Firmware:</span>
             <span class="fw-value ${fwReady ? "" : "err"}">${escapeText(fwText)}</span>
             ${
-              isTauri()
+              hasTauri()
                 ? `<button class="btn ghost" id="wizard-pick-fw" type="button">Choose .bin…</button>`
                 : ""
             }
@@ -145,7 +147,7 @@ export function createFlashWizardView(
           <p>Backing up current config to:</p>
           <p class="mono backup-path">${escapeText(backupPath || "(choosing location…)")}</p>
           ${
-            isTauri()
+            hasTauri()
               ? `<button class="btn ghost" id="wizard-pick-backup" type="button">Change location…</button>`
               : ""
           }
@@ -215,7 +217,9 @@ export function createFlashWizardView(
       return `${cancelBtn}${skipBtn}<button class="btn primary" id="wizard-next" type="button" ${backupDone ? "" : "disabled"}>Next</button>`;
     }
     if (step === 2) {
-      return `<button class="btn ghost" id="wizard-cancel" type="button" disabled>Cancel</button>`;
+      return flashError
+        ? `<button class="btn ghost" id="wizard-cancel" type="button">Cancel</button><button class="btn primary" id="wizard-retry-flash" type="button">Retry flash</button>`
+        : `<button class="btn ghost" id="wizard-cancel" type="button" disabled>Cancel</button>`;
     }
     // step 3 — never a dead-end: on restore failure offer Retry + Finish anyway
     // (the device is already flashed, so the user must always be able to exit).
@@ -231,8 +235,9 @@ export function createFlashWizardView(
       render();
     });
     el.querySelector("#wizard-cancel")?.addEventListener("click", () => {
-      if (step === 0 || step === 1) close();
+      if (step === 0 || step === 1 || flashError) close();
     });
+    el.querySelector("#wizard-retry-flash")?.addEventListener("click", () => void runFlash());
     el.querySelector("#wizard-next")?.addEventListener("click", () => void onNext());
     el.querySelector("#wizard-skip-backup")?.addEventListener("click", () => {
       backupSkipped = true;
@@ -288,7 +293,7 @@ export function createFlashWizardView(
   }
 
   async function onPickFirmware(): Promise<void> {
-    if (!isTauri()) return;
+    if (!hasTauri()) return;
     try {
       const p = await pickFirmwarePath();
       if (p) {
@@ -303,7 +308,7 @@ export function createFlashWizardView(
   }
 
   async function onPickBackup(): Promise<void> {
-    if (!isTauri()) return;
+    if (!hasTauri()) return;
     try {
       const p = await pickSavePath("freematics-backup.json");
       if (p) {
@@ -343,30 +348,29 @@ export function createFlashWizardView(
     flashError = null;
     flashProgress = { percentage: 0, stage: "Starting…" };
     render();
+    stopFlashListener();
+    // Progress 100 is only the write; restore waits for flashFirmware to resolve (verify + reset).
     unsubFlash = listenFlashProgress((p) => {
       flashProgress = p;
-      if (p.percentage >= 100) {
-        flashProgress = { percentage: 100, stage: p.stage || "Complete" };
-        render();
-        finishFlash();
-      } else {
-        // Update the bar/label in place — a full render() on every progress
-        // tick rebuilds the whole card and makes the screen flicker.
-        updateFlashProgress();
-      }
+      // Update the bar/label in place — a full render() on every progress
+      // tick rebuilds the whole card and makes the screen flicker.
+      updateFlashProgress();
     });
     try {
       await flashFirmware(opts.portPath, firmwarePath);
-      if (!closed && step === 2) {
-        flashProgress = { percentage: 100, stage: "Complete" };
-        render();
-        finishFlash();
-      }
     } catch (err) {
+      stopFlashListener();
       if (closed) return;
       flashError = `Flash failed: ${String(err)}`;
       render();
+      return;
     }
+    finishFlash();
+  }
+
+  function stopFlashListener(): void {
+    unsubFlash?.();
+    unsubFlash = null;
   }
 
   // In-place progress update (no innerHTML rebuild) to avoid flicker on each
@@ -387,12 +391,8 @@ export function createFlashWizardView(
   }
 
   function finishFlash(): void {
+    stopFlashListener();
     if (closed) return;
-    if (unsubFlash) {
-      unsubFlash();
-      unsubFlash = null;
-    }
-    if (flashError) return;
     step = 3;
     render();
     void runRestore();
@@ -408,7 +408,7 @@ export function createFlashWizardView(
     }
     render();
     try {
-      await importConfig(opts.portPath, backupPath);
+      await importConfig(opts.portPath, backupPath, true);
       restoreDone = true;
     } catch (err) {
       restoreError = `Restore failed: ${String(err)}`;
@@ -419,7 +419,7 @@ export function createFlashWizardView(
 
   // Best-effort: show which bundled firmware will be flashed, or flag if none.
   async function loadFirmwareInfo(): Promise<void> {
-    if (!isTauri()) return;
+    if (!hasTauri()) return;
     try {
       const info = await getFirmwareInfo();
       // Don't clobber a firmware the user already picked while this was loading.
@@ -439,10 +439,7 @@ export function createFlashWizardView(
   function close(): void {
     if (closed) return;
     closed = true;
-    if (unsubFlash) {
-      unsubFlash();
-      unsubFlash = null;
-    }
+    stopFlashListener();
     opts.onClose();
   }
 
@@ -455,30 +452,8 @@ export function createFlashWizardView(
   return { el, unmount };
 }
 
-function escapeText(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
 function baseName(p: string): string {
   const parts = p.split(/[/\\]/);
   return parts[parts.length - 1] || p;
 }
 
-function isTauri(): boolean {
-  return !!(window as unknown as { __TAURI__?: unknown }).__TAURI__;
-}
-
-// Invoke a Tauri command if the bridge is present, else null (browser/test).
-function tauriInvoke<T>(
-  cmd: string,
-  args?: Record<string, unknown>
-): Promise<T> | null {
-  const w = window as unknown as {
-    __TAURI__?: { core?: { invoke<R>(c: string, a?: Record<string, unknown>): Promise<R> } };
-  };
-  const inv = w.__TAURI__?.core?.invoke;
-  return inv ? inv<T>(cmd, args) : null;
-}

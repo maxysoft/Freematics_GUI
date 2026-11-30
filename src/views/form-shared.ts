@@ -7,6 +7,7 @@ import "../components/form-field";
 import { setConfig, rebootDevice, getConfig, type DeviceConfig } from "../lib/tauri";
 import { appState } from "../lib/state";
 import type { FmField } from "../components/form-field";
+import { escapeAttr, escapeText } from "../lib/html";
 
 export interface FieldSpec {
   name: keyof DeviceConfig;
@@ -28,7 +29,7 @@ export interface FieldSpec {
   options?: Array<[string, string]>;
 }
 
-export type Validator = (value: string | boolean, cfg: Partial<DeviceConfig>) => string | null;
+export type Validator = (value: string | number | boolean, cfg: Partial<DeviceConfig>) => string | null;
 
 export interface FormViewOptions {
   portPath: string;
@@ -36,6 +37,10 @@ export interface FormViewOptions {
   fields: FieldSpec[];
   validators?: Partial<Record<keyof DeviceConfig, Validator>>;
   onApplied?: (cfg: DeviceConfig) => void;
+  /** Latest config shared by all tabs; Apply sends it with only this tab's fields overlaid. */
+  latest?: () => DeviceConfig;
+  /** Returns a reason to refuse Apply (e.g. config being re-read), else null. */
+  blocked?: () => string | null;
   title: string;
 }
 
@@ -93,7 +98,7 @@ export function createFormView(opts: FormViewOptions): FormView {
     el.querySelectorAll<FmField>("fm-field").forEach((f) => {
       f.addEventListener("change", (e: Event) => {
         const detail = (e as CustomEvent).detail as { name: string; value: string | boolean };
-        (working as Record<string, unknown>)[detail.name] = coerceValue(detail.name, detail.value);
+        Object.assign(working, { [detail.name]: coerceValue(detail.name, detail.value) });
       });
     });
 
@@ -149,6 +154,16 @@ export function createFormView(opts: FormViewOptions): FormView {
 
   async function apply(): Promise<void> {
     const status = el.querySelector(".form-status") as HTMLElement;
+    const why = opts.blocked?.();
+    if (why) {
+      status.textContent = why;
+      return;
+    }
+    // Read-only fields stay out: Rust still writes them (e.g. psram).
+    const own = Object.fromEntries(
+      opts.fields.filter((s) => !s.readonly).map((s) => [s.name, working[s.name]])
+    );
+    working = { ...(opts.latest?.() ?? working), ...own };
     // Validate.
     let firstError: { name: keyof DeviceConfig; msg: string } | null = null;
     for (const spec of opts.fields) {
@@ -186,7 +201,7 @@ export function createFormView(opts: FormViewOptions): FormView {
       status.textContent = "Saved — takes effect after a device restart.";
       const btn = el.querySelector("#restart-btn") as HTMLButtonElement | null;
       if (btn) btn.hidden = false;
-      opts.onApplied?.(working);
+      opts.onApplied?.({ ...working });
     } catch (err) {
       status.textContent = `Error: ${String(err)}`;
     }
@@ -216,11 +231,4 @@ export function createFormView(opts: FormViewOptions): FormView {
 
   render();
   return { el, refresh };
-}
-
-export function escapeText(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-export function escapeAttr(s: string): string {
-  return escapeText(s).replace(/"/g, "&quot;");
 }

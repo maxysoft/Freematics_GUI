@@ -13,15 +13,6 @@ pub enum ImportOutcome {
     SuccessWithWarnings(Vec<String>),
 }
 
-impl ImportOutcome {
-    pub fn warnings(&self) -> &[String] {
-        match self {
-            ImportOutcome::Success => &[],
-            ImportOutcome::SuccessWithWarnings(w) => w,
-        }
-    }
-}
-
 /// Parse a backup JSON string and validate the schema version.
 pub fn parse_backup_json(json: &str) -> Result<BackupFile, String> {
     let value: serde_json::Value =
@@ -63,6 +54,22 @@ pub fn validate_config(cfg: &crate::protocol::types::DeviceConfig) -> Result<(),
         return Err(format!(
             "motion_threshold must be a non-negative number: {}",
             cfg.motion_threshold
+        ));
+    }
+    for (name, v, max) in [
+        ("low_battery_alarm_voltage", cfg.low_battery_alarm_voltage, 30_000),
+        ("low_battery_cutoff_voltage", cfg.low_battery_cutoff_voltage, 30_000),
+        ("tow_speed", cfg.tow_speed, 250),
+        ("tow_delay", cfg.tow_delay, 3600),
+    ] {
+        if !(0..=max).contains(&v) {
+            return Err(format!("{name} out of range (0-{max}): {v}"));
+        }
+    }
+    let (alarm, cut) = (cfg.low_battery_alarm_voltage, cfg.low_battery_cutoff_voltage);
+    if alarm > 0 && cut > 0 && alarm <= cut {
+        return Err(format!(
+            "low_battery_alarm_voltage ({alarm}) must be above low_battery_cutoff_voltage ({cut})"
         ));
     }
     for (name, v) in [
@@ -129,10 +136,8 @@ pub fn read_backup_file(path: &str) -> Result<BackupFile, String> {
 mod tests {
     use super::*;
     use crate::backup::export::export_to_json;
+    use crate::protocol::client::tests::MockPort;
     use crate::protocol::types::DeviceConfig;
-    use std::collections::VecDeque;
-    use std::io::{self, Cursor, Read, Write};
-    use std::time::Duration;
 
     fn fixture_backup() -> BackupFile {
         BackupFile::new(
@@ -170,6 +175,75 @@ mod tests {
     }
 
     #[test]
+    fn parse_backup_json_without_ignition_from_rpm_defaults_false() {
+        let mut v = serde_json::to_value(fixture_backup()).unwrap();
+        v["config"].as_object_mut().unwrap().remove("ignition_from_rpm");
+        let parsed = parse_backup_json(&v.to_string()).unwrap();
+        assert!(!parsed.config.ignition_from_rpm);
+    }
+
+    #[test]
+    fn parse_backup_json_without_new_alarm_fields_uses_defaults() {
+        let mut v = serde_json::to_value(fixture_backup()).unwrap();
+        for k in [
+            "tow_speed",
+            "tow_delay",
+            "report_dtcs",
+            "low_battery_alarm_voltage",
+            "low_battery_cutoff_voltage",
+        ] {
+            v["config"].as_object_mut().unwrap().remove(k);
+        }
+        let parsed = parse_backup_json(&v.to_string()).unwrap();
+        assert_eq!(parsed.config.tow_speed, 10);
+        assert_eq!(parsed.config.tow_delay, 5);
+        assert!(parsed.config.report_dtcs);
+        assert_eq!(parsed.config.low_battery_alarm_voltage, 12000);
+        assert_eq!(parsed.config.low_battery_cutoff_voltage, 11800);
+    }
+
+    #[test]
+    fn validate_config_rejects_out_of_range_alarm_fields() {
+        let cases: [(&str, fn(&mut DeviceConfig)); 8] = [
+            ("low_battery_alarm_voltage", |c| c.low_battery_alarm_voltage = 30_001),
+            ("low_battery_alarm_voltage", |c| c.low_battery_alarm_voltage = -1),
+            ("low_battery_cutoff_voltage", |c| c.low_battery_cutoff_voltage = 30_001),
+            ("low_battery_cutoff_voltage", |c| c.low_battery_cutoff_voltage = -1),
+            ("tow_speed", |c| c.tow_speed = 251),
+            ("tow_speed", |c| c.tow_speed = -1),
+            ("tow_delay", |c| c.tow_delay = 3601),
+            ("tow_delay", |c| c.tow_delay = -1),
+        ];
+        for (name, mutate) in cases {
+            let mut cfg = DeviceConfig::default();
+            mutate(&mut cfg);
+            let err = validate_config(&cfg).unwrap_err();
+            assert!(err.contains(name), "{name}: {err}");
+        }
+        let mut cfg = DeviceConfig::default();
+        cfg.low_battery_alarm_voltage = 30_000;
+        cfg.low_battery_cutoff_voltage = 0;
+        cfg.tow_speed = 250;
+        cfg.tow_delay = 3600;
+        assert!(validate_config(&cfg).is_ok());
+    }
+
+    #[test]
+    fn validate_config_alarm_must_exceed_cutoff_unless_either_off() {
+        let mut cfg = DeviceConfig::default();
+        cfg.low_battery_alarm_voltage = 11800;
+        cfg.low_battery_cutoff_voltage = 11800;
+        assert!(validate_config(&cfg).unwrap_err().contains("low_battery_alarm_voltage"));
+        cfg.low_battery_alarm_voltage = 11000;
+        assert!(validate_config(&cfg).is_err());
+        cfg.low_battery_cutoff_voltage = 0;
+        assert!(validate_config(&cfg).is_ok());
+        cfg.low_battery_alarm_voltage = 0;
+        cfg.low_battery_cutoff_voltage = 11800;
+        assert!(validate_config(&cfg).is_ok());
+    }
+
+    #[test]
     fn parse_backup_json_malformed() {
         let res = parse_backup_json("{ not valid json");
         assert!(res.is_err());
@@ -188,55 +262,13 @@ mod tests {
         assert_eq!(parsed.config, backup.config);
     }
 
-    /// Mock serial port mirroring the one in `protocol/client.rs` tests.
-    struct MockPort {
-        read_buf: Cursor<Vec<u8>>,
-        write_buf: Vec<u8>,
-        responses: VecDeque<Vec<u8>>,
-    }
-
-    impl MockPort {
-        fn new(responses: Vec<Vec<u8>>) -> Self {
-            let initial = responses.first().cloned().unwrap_or_default();
-            Self {
-                read_buf: Cursor::new(initial),
-                write_buf: Vec::new(),
-                responses: responses.into_iter().skip(1).collect(),
-            }
-        }
-
-        fn write_buf(&self) -> &[u8] {
-            &self.write_buf
-        }
-    }
-
-    impl Read for MockPort {
-        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            let n = self.read_buf.read(buf)?;
-            if n == 0 {
-                if let Some(next) = self.responses.pop_front() {
-                    self.read_buf = Cursor::new(next);
-                    return self.read_buf.read(buf);
-                }
-            }
-            Ok(n)
-        }
-    }
-
-    impl Write for MockPort {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.write_buf.extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl SerialPortOps for MockPort {
-        fn set_timeout(&mut self, _timeout: Duration) -> io::Result<()> {
-            Ok(())
-        }
+    #[test]
+    fn import_outcome_wire_shape_is_snake_case() {
+        assert_eq!(serde_json::to_value(ImportOutcome::Success).unwrap(), serde_json::json!("success"));
+        assert_eq!(
+            serde_json::to_value(ImportOutcome::SuccessWithWarnings(vec!["w".into()])).unwrap(),
+            serde_json::json!({ "success_with_warnings": ["w"] })
+        );
     }
 
     #[test]

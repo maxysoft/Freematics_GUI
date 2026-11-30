@@ -35,3 +35,5 @@ Thumbs.db
 *.swp
 *.swo
 firmware/test/__pycache__/
+.audit/
+

@@ -19,10 +19,7 @@
 #     device-permitted option is changeable from the app without reflashing
 set -euo pipefail
 
-# Persist the PlatformIO core dir (platforms/toolchains, ~1GB) in the
-# compose-mounted volume. The Dockerfile exported PIO_CORE_DIR, but the
-# variable PlatformIO actually honors is PLATFORMIO_CORE_DIR — without it
-# every container run re-downloaded the whole ESP32 platform.
+# PlatformIO honors PLATFORMIO_CORE_DIR (not PIO_CORE_DIR); /pio-core is the compose cache volume.
 export PLATFORMIO_CORE_DIR="${PLATFORMIO_CORE_DIR:-/pio-core}"
 
 FW_DIR="/firmware"
@@ -56,7 +53,7 @@ git -C "${REPO_DIR}" clean -fdq -e .pio -- firmware_v5/telelogger/
 
 echo "==> [2/4] Copying overlay (vendored patched sources + additions)"
 for f in configstore.h configstore.cpp serial_handler.h serial_handler.cpp \
-         telelogger.ino teleclient.h teleclient.cpp telestore.h dataserver.cpp; do
+         telelogger.ino teleclient.h teleclient.cpp telestore.h dataserver.cpp fcm_alarms.h; do
   cp -v "${OVERLAY_DIR}/${f}" "${TELELOGGER_DIR}/"
 done
 
@@ -70,19 +67,29 @@ echo "==> [3/4] Appending build flags"
 #    runtime choice (SD/SPIFFS/none via FileLogger*)
 #  - GNSS=GNSS_STANDALONE (1): default only; mode is runtime-branched
 #  - CONFIG_MODE_TIMEOUT=0: disable the firmware's own boot-time config stall
-if ! grep -q 'ENABLE_SERIAL_CMD' "${TELELOGGER_DIR}/platformio.ini"; then
-  printf '\n; --- Freematics Config Manager overlay ---\nbuild_flags = -DENABLE_SERIAL_CMD=1 -DCONFIG_MODE_TIMEOUT=0 -DENABLE_OBD=1 -DENABLE_MEMS=1 -DENABLE_BLE=1 -DENABLE_HTTPD=1 -DSTORAGE=2 -DGNSS=1\n' \
-    >> "${TELELOGGER_DIR}/platformio.ini"
+#  - FCM_FW_VERSION: "version" from dist/manifest.json (FW_VER reply, boot log)
+FW_VERSION="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "${FW_DIR}/dist/manifest.json")"
+if [[ ! "${FW_VERSION}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+  echo "ERROR: invalid version '${FW_VERSION}' in dist/manifest.json" >&2
+  exit 1
 fi
+printf '\n; --- Freematics Config Manager overlay ---\nbuild_flags = -DCONFIG_MODE_TIMEOUT=0 -DENABLE_OBD=1 -DENABLE_MEMS=1 -DENABLE_BLE=1 -DENABLE_HTTPD=1 -DSTORAGE=2 -DGNSS=1 -DFCM_FW_VERSION=\\"%s\\"\n' "${FW_VERSION}" \
+  >> "${TELELOGGER_DIR}/platformio.ini"
+
+# Upstream leaves the platform unpinned; espressif32 >= 7 ships Arduino-ESP32
+# 3.x, which the upstream libraries do not compile against.
+ESP32_PLATFORM="${ESP32_PLATFORM:-espressif32@6.12.0}"
+sed -i "s/^platform = espressif32\$/platform = ${ESP32_PLATFORM}/" "${TELELOGGER_DIR}/platformio.ini"
+grep -q "^platform = ${ESP32_PLATFORM}\$" "${TELELOGGER_DIR}/platformio.ini"
 
 echo "==> [4/4] Building"
 cd "${TELELOGGER_DIR}"
 
 echo "    -- host-side native tests (g++ direct compile) --"
-g++ -std=c++17 -I "${FW_DIR}/test" -I "${OVERLAY_DIR}" \
-    "${FW_DIR}/test/configstore_test.cpp" -o /tmp/cs && /tmp/cs
-g++ -std=c++17 -I "${FW_DIR}/test" -I "${OVERLAY_DIR}" \
-    "${FW_DIR}/test/serial_handler_test.cpp" -o /tmp/sh && /tmp/sh
+for t in configstore_test serial_handler_test fcm_alarms_test; do
+  g++ -std=c++17 -I "${FW_DIR}/test" -I "${OVERLAY_DIR}" "${FW_DIR}/test/${t}.cpp" -o "/tmp/${t}"
+  "/tmp/${t}"
+done
 
 echo "    -- ESP32 firmware build --"
 pio run -e esp32dev
